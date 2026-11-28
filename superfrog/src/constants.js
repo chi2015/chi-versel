@@ -74,6 +74,79 @@ const COLORS = {
 
   heart: 0xff5a6a,
   heartEmpty: 0x3a3a3a,
+
+  // ---- Stage 2: desert palette (sand, ochre, terracotta, bleached white, cactus green)
+  desertSkyTop: 0xfff1b8,
+  desertSkyBottom: 0xf3a65a,
+  desertSun: 0xffe08a,
+  desertSunCore: 0xfff8dc,
+  duneFar: 0xebbd7a,
+  duneFarShade: 0xdca866,
+  mesa: 0xc0683e,
+  mesaDark: 0x8e4a2c,
+  pyramid: 0xdcaa62,
+  pyramidDark: 0xb07a40,
+  haze: 0xfff6e0,
+
+  sand: 0xe8c06a,
+  sandLight: 0xf7dc96,
+  sandDark: 0xc79a45,
+  sandstone: 0xd29a5a,
+  sandstoneDark: 0xa8703a,
+  sandstoneShadow: 0x7e5028,
+  ruin: 0x8c5a3a,
+  ruinDark: 0x5e3a24,
+  ruinMortar: 0xb98a5e,
+  ledgeWood: 0xb07238,
+  ledgeWoodDark: 0x6e4220,
+  rope: 0xdcbc7c,
+  ropeDark: 0x8a6a3a,
+
+  quicksand: 0xcf9a4c,
+  quicksandDark: 0xa47430,
+  quicksandLight: 0xeec37a,
+  crumble: 0xdcaa66,
+  crumbleCrack: 0x6e4422,
+
+  spikeSand: 0xf0dcae,
+  spikeSandDark: 0xb08a50,
+  cactus: 0x4f9a46,
+  cactusDark: 0x2f6e2e,
+  cactusLight: 0x84c870,
+  bone: 0xf4ecd8,
+  boneDark: 0xc4b28e,
+  palmTrunk: 0x9a6a3a,
+  palmTrunkDark: 0x6e4820,
+  palmLeaf: 0x3f9a4a,
+  palmLeafDark: 0x2a7036,
+
+  scorpion: 0xd0602e,
+  scorpionDark: 0x8a3418,
+  scorpionBelly: 0xf2b070,
+  vulture: 0x6a4a3a,
+  vultureDark: 0x3e2a20,
+  vultureHead: 0xe8a0a0,
+  vultureBeak: 0xf0d060,
+  worm: 0xdcae6e,
+  wormDark: 0x9a6a38,
+  wormMouth: 0xb0283a,
+
+  sbossShell: 0xb8442a,
+  sbossDark: 0x6a2012,
+  sbossBelly: 0xf2c07a,
+  sbossGlow: 0xffe066,
+  stinger: 0x3a1a0a,
+};
+
+// Stage 2 mechanics tuning (player physics above stay untouched)
+const DESERT = {
+  quicksandSinkSpeed: 18,   // px/s — fully sunk (death) after ~1.4 s standing still
+  quicksandSpeedMul: 0.4,   // run speed while wading
+  quicksandJumpMul: 0.62,   // hop out: ~1.4 tiles high instead of ~3.6
+  gustAccel: 380,           // sideways push while a gust blows (runAccel is 900, so you can still walk against it)
+  gustDriftMax: 60,         // px/s an idle frog is drifted by a gust (run speed is 165)
+  crumbleDelayMs: 500,      // shake time before a crumbling block falls
+  crumbleRespawnMs: 3500,
 };
 
 // Physics tuning — floaty Superfrog-style arc

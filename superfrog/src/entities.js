@@ -55,9 +55,12 @@ class Player extends Phaser.Physics.Arcade.Sprite {
     return true;
   }
 
-  update(input, time, delta, onLadderTile) {
+  update(input, time, delta, onLadderTile, env) {
     if (!this.alive) return;
 
+    // Stage 2 environment: quicksand (slow, weak hops, sinking) and gusts (sideways push).
+    const sand = !!(env && env.quicksand);
+    const windX = env ? env.windX : 0;
     const left = input.left, right = input.right, jumpDown = input.jump, jumpJustDown = input.jumpJustDown;
     const speedMul = this.isBoosted ? 1.6 : 1;
 
@@ -80,15 +83,18 @@ class Player extends Phaser.Physics.Arcade.Sprite {
 
       // ---- horizontal movement ----
       if (left && !right) {
-        this.setAccelerationX(-PHYSICS.runAccel);
+        this.setAccelerationX(-PHYSICS.runAccel + windX);
         this.facing = -1;
       } else if (right && !left) {
-        this.setAccelerationX(PHYSICS.runAccel);
+        this.setAccelerationX(PHYSICS.runAccel + windX);
         this.facing = 1;
       } else {
-        this.setAccelerationX(0);
+        // no input: a gust drifts you, but only up to a slow drift speed
+        const drifting = windX !== 0 && this.body.velocity.x * windX > 0
+          && Math.abs(this.body.velocity.x) >= DESERT.gustDriftMax;
+        this.setAccelerationX(drifting ? 0 : windX);
       }
-      const maxSpd = PHYSICS.runSpeed * speedMul;
+      const maxSpd = sand ? PHYSICS.runSpeed * DESERT.quicksandSpeedMul : PHYSICS.runSpeed * speedMul;
       this.setMaxVelocity(maxSpd, 900);
 
       // ---- jump (coyote time + variable gravity for floaty arc) ----
@@ -98,7 +104,15 @@ class Player extends Phaser.Physics.Arcade.Sprite {
 
       const withinCoyote = time - this.lastGroundedTime <= PHYSICS.coyoteMs;
       const withinBuffer = time - this.jumpPressedTime <= PHYSICS.jumpBufferMs;
-      if (withinBuffer && withinCoyote) {
+      if (sand) {
+        // quicksand: you can always hop, but only weakly
+        if (withinBuffer) {
+          this.setVelocityY(PHYSICS.jumpVelocity * DESERT.quicksandJumpMul);
+          this.lastGroundedTime = -9999;
+          this.jumpPressedTime = -9999;
+          SFX.jump();
+        }
+      } else if (withinBuffer && withinCoyote) {
         this.setVelocityY(PHYSICS.jumpVelocity);
         this.lastGroundedTime = -9999;
         this.jumpPressedTime = -9999;
@@ -110,6 +124,11 @@ class Player extends Phaser.Physics.Arcade.Sprite {
         this.body.setGravityY(jumpDown ? PHYSICS.gravityUp : PHYSICS.gravityDown);
       } else {
         this.body.setGravityY(PHYSICS.gravityDown);
+      }
+      // quicksand: no gravity while sinking, just a slow steady sink (hops still arc normally)
+      if (sand && this.body.velocity.y >= 0) {
+        this.body.setGravityY(0);
+        this.setVelocityY(DESERT.quicksandSinkSpeed);
       }
     }
 
@@ -137,8 +156,9 @@ class Player extends Phaser.Physics.Arcade.Sprite {
 
 // ---------------------------------------------------------------- Crawler enemy
 class Crawler extends Phaser.Physics.Arcade.Sprite {
-  constructor(scene, x, y, minX, maxX) {
-    super(scene, x, y, 'crawler-1');
+  constructor(scene, x, y, minX, maxX, skin) {
+    super(scene, x, y, `${skin || 'crawler'}-1`);
+    this.skin = skin || 'crawler';
     this.scene = scene;
     scene.add.existing(this);
     scene.physics.add.existing(this);
@@ -159,7 +179,7 @@ class Crawler extends Phaser.Physics.Arcade.Sprite {
     if (this.body.blocked.left) this.dir = 1;
     this.setVelocityX(this.speed * this.dir);
     this.setFlipX(this.dir < 0);
-    this.setTexture(Math.floor(time / 220) % 2 === 0 ? 'crawler-1' : 'crawler-2');
+    this.setTexture(Math.floor(time / 220) % 2 === 0 ? `${this.skin}-1` : `${this.skin}-2`);
   }
 
   stomp() {
@@ -176,8 +196,9 @@ class Crawler extends Phaser.Physics.Arcade.Sprite {
 
 // ---------------------------------------------------------------- Flyer enemy
 class Flyer extends Phaser.Physics.Arcade.Sprite {
-  constructor(scene, x, y, minX, maxX, amp, speed) {
-    super(scene, x, y, 'flyer-1');
+  constructor(scene, x, y, minX, maxX, amp, speed, skin) {
+    super(scene, x, y, `${skin || 'flyer'}-1`);
+    this.skin = skin || 'flyer';
     this.scene = scene;
     scene.add.existing(this);
     scene.physics.add.existing(this);
@@ -199,7 +220,7 @@ class Flyer extends Phaser.Physics.Arcade.Sprite {
     this.setVelocityX(this.hspeed * this.dir);
     this.y = this.baseY + Math.sin(time / 450 + this.phase) * this.amp;
     this.setFlipX(this.dir < 0);
-    this.setTexture(Math.floor(time / 180) % 2 === 0 ? 'flyer-1' : 'flyer-2');
+    this.setTexture(Math.floor(time / 180) % 2 === 0 ? `${this.skin}-1` : `${this.skin}-2`);
   }
 
   stomp() {
@@ -295,6 +316,513 @@ class Boss extends Phaser.Physics.Arcade.Sprite {
       },
     });
   }
+}
+
+// ============================================================================
+// Stage 2 (desert) entities
+// ============================================================================
+
+// ---------------------------------------------------------------- Scorpion
+// A crawler that, when the frog is close and level with it, stops, raises its
+// tail (telegraph, ~0.45 s), then lunges a few tiles, rests, and resumes.
+class Scorpion extends Crawler {
+  constructor(scene, x, y, minX, maxX) {
+    super(scene, x, y, minX, maxX, 'scorpion');
+    this.speed = 55;
+    this.mode = 'walk';
+    this.modeUntil = 0;
+    this.nextLungeAt = 0;
+  }
+
+  update(time) {
+    if (this.dead) return;
+    const p = this.scene.player;
+    if (this.mode === 'walk') {
+      if (this.x <= this.minX) this.dir = 1;
+      if (this.x >= this.maxX) this.dir = -1;
+      if (this.body.blocked.right) this.dir = -1;
+      if (this.body.blocked.left) this.dir = 1;
+      this.setVelocityX(this.speed * this.dir);
+      this.setTexture(Math.floor(time / 200) % 2 === 0 ? 'scorpion-1' : 'scorpion-2');
+      const dx = p.x - this.x;
+      if (p.alive && time > this.nextLungeAt && Math.abs(dx) < TILE_SIZE * 4.5 && Math.abs(p.y - this.y) < TILE_SIZE
+        && p.x > this.minX - TILE_SIZE && p.x < this.maxX + TILE_SIZE) {
+        this.mode = 'windup';
+        this.modeUntil = time + 450;
+        this.dir = dx < 0 ? -1 : 1;
+        this.setVelocityX(0);
+        this.setTexture('scorpion-wind');
+        this.setTint(0xffb0a0);
+      }
+    } else if (this.mode === 'windup') {
+      this.setVelocityX(0);
+      if (time >= this.modeUntil) { this.mode = 'lunge'; this.modeUntil = time + 380; }
+    } else if (this.mode === 'lunge') {
+      const out = (this.dir < 0 && this.x <= this.minX) || (this.dir > 0 && this.x >= this.maxX);
+      this.setVelocityX(out ? 0 : 240 * this.dir);
+      if (time >= this.modeUntil || out) {
+        this.mode = 'rest'; this.modeUntil = time + 650;
+        this.setVelocityX(0); this.clearTint(); this.setTexture('scorpion-1');
+      }
+    } else if (this.mode === 'rest') {
+      this.setVelocityX(0);
+      if (time >= this.modeUntil) { this.mode = 'walk'; this.nextLungeAt = time + 1400; }
+    }
+    this.setFlipX(this.dir < 0);
+  }
+}
+
+// ---------------------------------------------------------------- Sand worm
+// Hides under the sand at a fixed column (only a small mound shows). When the
+// frog comes within ~3.5 tiles the mound shakes (0.65 s telegraph), the worm
+// bursts up, stays up ~1.3 s (stompable on the head, hurts from the side),
+// then sinks and waits before it can pop up again.
+class SandWorm extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, groundY) {
+    super(scene, x, groundY + 26, 'worm-1');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.body.setAllowGravity(false);
+    this.body.moves = false;
+    this.setSize(18, 34).setOffset(5, 4);
+    this.setDepth(-5); // behind the ground tiles, so it looks like it comes out of the sand
+    this.groundY = groundY;
+    this.hiddenY = groundY + 26;
+    this.upY = groundY - 16;
+    this.mound = scene.add.image(x, groundY + 2, 'worm-mound').setOrigin(0.5, 1).setDepth(1);
+    this.mode = 'hidden';
+    this.modeUntil = 0;
+    this.dead = false;
+    this.body.enable = false;
+    this.setVisible(false);
+  }
+
+  update(time) {
+    if (this.dead) return;
+    const p = this.scene.player;
+    const m = this.mode;
+    if (m === 'hidden') {
+      if (time >= this.modeUntil && p.alive && Math.abs(p.x - this.x) < TILE_SIZE * 3.5 && Math.abs(p.y - this.groundY) < TILE_SIZE * 3.5) {
+        this.mode = 'rumble'; this.modeUntil = time + 650;
+        SFX.rumble();
+      }
+    } else if (m === 'rumble') {
+      this.mound.x = this.x + Math.sin(time / 25) * 2.5;
+      if (time >= this.modeUntil) {
+        this.mound.x = this.x;
+        this.mode = 'rise'; this.modeUntil = time + 170;
+        this.setVisible(true);
+        this.body.enable = true;
+      }
+    } else if (m === 'rise') {
+      const t = Math.min(1, 1 - (this.modeUntil - time) / 170);
+      this.y = this.hiddenY + (this.upY - this.hiddenY) * t;
+      if (time >= this.modeUntil) { this.mode = 'up'; this.modeUntil = time + 1300; }
+    } else if (m === 'up') {
+      this.y = this.upY + Math.sin(time / 120) * 2;
+      this.setTexture(Math.floor(time / 200) % 2 === 0 ? 'worm-1' : 'worm-2');
+      if (time >= this.modeUntil) { this.mode = 'sink'; this.modeUntil = time + 220; this.body.enable = false; }
+    } else if (m === 'sink') {
+      const t = Math.min(1, 1 - (this.modeUntil - time) / 220);
+      this.y = this.upY + (this.hiddenY - this.upY) * t;
+      if (time >= this.modeUntil) { this.mode = 'hidden'; this.modeUntil = time + 1500; this.setVisible(false); }
+    }
+    if (this.body.enable) this.body.reset(this.x, this.y);
+  }
+
+  stomp() {
+    if (this.dead) return;
+    this.dead = true;
+    SFX.stomp();
+    this.body.enable = false;
+    this.scene.tweens.add({ targets: this.mound, alpha: 0, duration: 400, onComplete: () => this.mound.destroy() });
+    this.scene.tweens.add({
+      targets: this, scaleY: 0.2, scaleX: 1.3, y: this.y + 14, alpha: 0,
+      duration: 220, onComplete: () => this.destroy(),
+    });
+  }
+}
+
+// ---------------------------------------------------------------- Crumbling sandstone block
+// One-way platform. Standing on it starts a ~0.5 s shake (cracked texture),
+// then it falls away; it reappears in place a few seconds later.
+class CrumbleBlock extends Phaser.Physics.Arcade.Image {
+  constructor(scene, x, y) {
+    super(scene, x, y, 'crumble');
+    this.scene = scene;
+    scene.add.existing(this);
+    this.homeX = x; this.homeY = y;
+    this.mode = 'idle';
+    this.modeUntil = 0;
+    this.setDepth(1);
+  }
+
+  /** Call after it has been added to a physics group. */
+  initBody() {
+    this.body.setAllowGravity(false);
+    this.body.setImmovable(true);
+    this.body.moves = false;
+  }
+
+  isSolid() { return this.mode !== 'falling'; }
+
+  trigger(time) {
+    if (this.mode !== 'idle') return;
+    this.mode = 'shaking';
+    this.modeUntil = time + DESERT.crumbleDelayMs;
+    this.setTexture('crumble-crack');
+  }
+
+  update(time) {
+    if (this.mode === 'shaking') {
+      this.x = this.homeX + (Math.floor(time / 30) % 2 ? 1.5 : -1.5);
+      if (time >= this.modeUntil) {
+        this.mode = 'falling';
+        this.modeUntil = time + DESERT.crumbleRespawnMs;
+        this.x = this.homeX;
+        this.body.moves = true;
+        this.body.setAllowGravity(true);
+        this.body.setGravityY(1400);
+        SFX.crumble();
+        this.scene.tweens.add({ targets: this, alpha: 0, duration: 700 });
+      }
+    } else if (this.mode === 'falling' && time >= this.modeUntil) {
+      this.body.moves = false;
+      this.body.setAllowGravity(false);
+      this.body.setVelocity(0, 0);
+      this.setPosition(this.homeX, this.homeY);
+      this.body.reset(this.homeX, this.homeY);
+      this.setTexture('crumble');
+      this.mode = 'idle';
+      this.scene.tweens.add({ targets: this, alpha: { from: 0, to: 1 }, duration: 300 });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Gust (sandstorm) zone
+// Periodic sideways wind inside a rect: calm -> warning (0.8 s of faint
+// drifting sand) -> blowing (strong streaks + haze, pushes the frog).
+class GustZone {
+  constructor(scene, x0, y0, x1, y1, dir, onMs, offMs, phaseMs) {
+    this.scene = scene;
+    this.x0 = x0; this.y0 = y0; this.x1 = x1; this.y1 = y1;
+    this.dir = dir; this.onMs = onMs; this.offMs = offMs; this.phaseMs = phaseMs || 0;
+    this.state = 'calm';
+    this.haze = scene.add.rectangle((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, COLORS.sandLight, 1)
+      .setDepth(4).setAlpha(0);
+    this.streaks = [];
+    const w = x1 - x0, h = y1 - y0;
+    for (let i = 0; i < 18; i++) {
+      // deterministic scatter (no Math.random so the pattern is stable)
+      const sx = x0 + ((i * 97) % 100) / 100 * w;
+      const sy = y0 + ((i * 53 + 17) % 100) / 100 * h;
+      this.streaks.push(scene.add.image(sx, sy, 'sand-streak').setDepth(4).setAlpha(0).setFlipX(dir < 0));
+    }
+  }
+
+  update(time, delta) {
+    const t = (time + this.phaseMs) % (this.onMs + this.offMs);
+    const prev = this.state;
+    this.state = t < this.offMs - 800 ? 'calm' : t < this.offMs ? 'warn' : 'blow';
+    if (this.state === 'blow' && prev !== 'blow') {
+      const v = this.scene.cameras.main.worldView;
+      if (this.x1 > v.x && this.x0 < v.right) SFX.gust();
+    }
+    const speed = this.state === 'blow' ? 560 : this.state === 'warn' ? 110 : 0;
+    const alpha = this.state === 'blow' ? 0.8 : this.state === 'warn' ? 0.35 : 0;
+    this.haze.setAlpha(this.state === 'blow' ? 0.14 : this.state === 'warn' ? 0.05 : 0);
+    const dx = this.dir * speed * delta / 1000;
+    for (let i = 0; i < this.streaks.length; i++) {
+      const s = this.streaks[i];
+      s.x += dx;
+      if (s.x > this.x1) s.x -= this.x1 - this.x0;
+      if (s.x < this.x0) s.x += this.x1 - this.x0;
+      s.setAlpha(alpha);
+    }
+  }
+
+  /** Sideways acceleration on a point, 0 when calm or outside. */
+  pushAt(x, y) {
+    return this.state === 'blow' && x >= this.x0 && x <= this.x1 && y >= this.y0 && y <= this.y1
+      ? this.dir * DESERT.gustAccel : 0;
+  }
+}
+
+// ---------------------------------------------------------------- Boss: Sandstinger
+// Stage 2 boss, 5 stomps. Wakes like King Beetle, then loops:
+//   patrol (stompable) -> attack -> recover (stompable) -> patrol ...
+// Attacks rotate charge -> sting -> burrow, each with a readable telegraph:
+//   charge: rears up flashing (0.68 s / 0.48 s enraged), then rams across the
+//           arena until it hits the edge and is dazed. Ledges are safe.
+//   sting:  tail glows, then fires a low stinger along the ground (two when
+//           enraged). Jump it, or stand on a ledge.
+//   burrow: digs in (unstompable), a dust shadow follows the frog, locks in
+//           place and flickers, then it bursts up there. Move off the shadow.
+// At 2 HP it enrages: red flashes, faster patrol, shorter windups and pauses.
+// Touching it while it attacks or is mid-burst hurts.
+class Sandstinger extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'sboss-1');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setSize(70, 32).setOffset(14, 26);
+    this.body.setGravityY(PHYSICS.gravityDown);
+    this.setCollideWorldBounds(true);
+    this.setDepth(5);
+    this.minX = minX; this.maxX = maxX; this.triggerX = triggerX;
+    this.maxHealth = 5;
+    this.health = 5;
+    this.dir = -1;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.groundY = null;
+    this.shadowX = x;
+    this.shotsLeft = 0;
+    this.nextShotAt = 0;
+    this.burstAt = 0;
+    this.shadow = scene.add.image(x, 0, 'sboss-shadow').setOrigin(0.5, 1).setDepth(6).setVisible(false);
+    this.stingers = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 3; i++) {
+      const s = this.stingers.create(-200, -200, 'stinger');
+      s.body.setSize(18, 6);
+      s.expireAt = 0;
+      this.retireStinger(s);
+    }
+  }
+
+  get patrolSpeed() { return [0, 210, 185, 150, 135, 120][this.health]; }
+  get pauseMs() { return [0, 900, 1100, 1600, 1900, 2200][this.health]; }
+  get windupMs() { return this.enraged ? 480 : 680; }
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return (this.mode === 'patrol' || this.mode === 'recover') && !this.isInvulnerable(time); }
+
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+  face(px) { this.dir = px < this.x ? -1 : 1; }
+
+  retireStinger(s) {
+    s.setActive(false).setVisible(false);
+    s.body.enable = false;
+    s.setVelocity(0, 0);
+  }
+
+  fireStinger(time) {
+    const s = this.stingers.getFirst(false);
+    if (!s) return;
+    const y = (this.groundY || this.body.bottom) - 16;
+    s.setActive(true).setVisible(true);
+    s.body.enable = true;
+    s.body.reset(this.x + this.dir * 44, y);
+    s.setFlipX(this.dir < 0);
+    s.setVelocityX(this.dir * (this.enraged ? 320 : 260));
+    s.expireAt = time + 3500;
+    SFX.shoot();
+  }
+
+  update(time, player) {
+    if (this.dead) return;
+    const grounded = this.body.enable && this.body.blocked.down;
+    if (grounded) this.groundY = this.body.bottom;
+
+    const shots = this.stingers.getChildren();
+    for (let i = 0; i < shots.length; i++) {
+      const s = shots[i];
+      if (s.active && (time > s.expireAt || s.x < this.minX - 120 || s.x > this.maxX + 120)) this.retireStinger(s);
+    }
+
+    switch (this.mode) {
+      case 'sleep':
+        this.setVelocityX(0);
+        this.setTexture(Math.floor(time / 400) % 2 === 0 ? 'sboss-1' : 'sboss-2');
+        if (player.x > this.triggerX) {
+          SFX.roar();
+          this.scene.cameras.main.shake(300, 0.008);
+          this.setMode('patrol', 1600, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'patrol':
+        if (this.x <= this.minX || this.body.blocked.left) this.dir = 1;
+        if (this.x >= this.maxX || this.body.blocked.right) this.dir = -1;
+        this.setVelocityX(this.patrolSpeed * this.dir);
+        this.setTexture(Math.floor(time / 140) % 2 === 0 ? 'sboss-1' : 'sboss-2');
+        if (time >= this.modeUntil && grounded) this.startAttack(time, player);
+        break;
+      case 'chargeWind':
+        this.setVelocityX(0);
+        this.setTexture('sboss-wind');
+        if (time >= this.modeUntil) {
+          this.setMode('charge', 4000, time);
+          this.setVelocityX(this.dir * (this.enraged ? 430 : 340));
+        }
+        break;
+      case 'charge': {
+        this.setVelocityX(this.dir * (this.enraged ? 430 : 340));
+        this.setTexture(Math.floor(time / 80) % 2 === 0 ? 'sboss-1' : 'sboss-2');
+        const atEdge = (this.dir < 0 && (this.x <= this.minX || this.body.blocked.left))
+          || (this.dir > 0 && (this.x >= this.maxX || this.body.blocked.right));
+        if (atEdge || time >= this.modeUntil) {
+          this.setVelocityX(0);
+          this.scene.cameras.main.shake(140, 0.006);
+          SFX.stomp();
+          this.setMode('recover', this.enraged ? 900 : 1300, time);
+        }
+        break;
+      }
+      case 'stingWind':
+        this.setVelocityX(0);
+        this.setTexture('sboss-wind');
+        if (time >= this.modeUntil) {
+          this.mode = 'sting';
+          this.shotsLeft = this.enraged ? 2 : 1;
+          this.nextShotAt = time;
+        }
+        break;
+      case 'sting':
+        this.setVelocityX(0);
+        if (this.shotsLeft > 0 && time >= this.nextShotAt) {
+          this.fireStinger(time);
+          this.shotsLeft -= 1;
+          this.nextShotAt = time + 380;
+        }
+        if (this.shotsLeft === 0) this.setMode('recover', 1000, time);
+        break;
+      case 'burrowDown':
+        this.setVelocityX(0);
+        if (time >= this.modeUntil) {
+          this.setVisible(false);
+          this.shadow.setVisible(true);
+          this.setMode('underground', this.enraged ? 750 : 1050, time);
+        }
+        break;
+      case 'underground': {
+        const target = Phaser.Math.Clamp(player.x, this.minX, this.maxX);
+        const step = 260 * this.scene.game.loop.delta / 1000;
+        this.shadowX += Phaser.Math.Clamp(target - this.shadowX, -step, step);
+        this.shadow.setPosition(this.shadowX, this.groundY).setAlpha(0.7 + Math.sin(time / 90) * 0.3);
+        if (time >= this.modeUntil) { this.setMode('warning', this.enraged ? 380 : 520, time); SFX.rumble(); }
+        break;
+      }
+      case 'warning':
+        this.shadow.setPosition(this.shadowX + (Math.floor(time / 40) % 2 ? 2 : -2), this.groundY)
+          .setAlpha(Math.floor(time / 70) % 2 ? 1 : 0.4);
+        if (time >= this.modeUntil) {
+          this.shadow.setVisible(false);
+          this.setVisible(true).setAlpha(1).setTexture('sboss-wind');
+          this.body.enable = true;
+          this.body.reset(this.shadowX, this.groundY - 28);
+          this.setVelocity(0, -560);
+          this.burstAt = time;
+          this.mode = 'burst';
+          SFX.burrow();
+          this.scene.cameras.main.shake(200, 0.01);
+        }
+        break;
+      case 'burst':
+        this.setVelocityX(0);
+        if (time - this.burstAt > 200 && grounded) { this.face(player.x); this.setMode('recover', 1100, time); }
+        break;
+      case 'recover':
+        this.setVelocityX(0);
+        this.setTexture('sboss-1');
+        if (time >= this.modeUntil) { this.face(player.x); this.setMode('patrol', this.pauseMs, time); }
+        break;
+      default:
+        break;
+    }
+
+    this.setFlipX(this.dir < 0);
+    // tint: hit flash > attack telegraph flash > enraged pulse
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if (this.mode === 'chargeWind' || this.mode === 'stingWind') {
+      if (Math.floor(time / 90) % 2) this.setTint(0xff7050); else this.clearTint();
+    } else if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a);
+    else this.clearTint();
+    if (this.visible) this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  startAttack(time, player) {
+    const kind = ['charge', 'sting', 'burrow'][this.attackIndex % 3];
+    this.attackIndex += 1;
+    this.face(player.x);
+    this.setVelocityX(0);
+    if (kind === 'charge') {
+      SFX.roar();
+      this.setMode('chargeWind', this.windupMs, time);
+    } else if (kind === 'sting') {
+      this.setMode('stingWind', this.windupMs, time);
+    } else {
+      SFX.burrow();
+      this.body.enable = false;
+      this.shadowX = this.x;
+      this.setTexture('sboss-burrow');
+      this.scene.tweens.add({ targets: this, alpha: 0, duration: 380 });
+      this.setMode('burrowDown', 400, time);
+    }
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    // hop away and get back to patrolling quickly
+    this.setVelocityY(-360);
+    this.face(this.scene.player.x);
+    this.dir = -this.dir;
+    this.setMode('patrol', 900, time);
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.shadow.destroy();
+    this.stingers.getChildren().forEach((s) => this.retireStinger(s));
+    this.clearTint();
+    this.setAlpha(1);
+    SFX.gameover();
+    this.scene.tweens.add({
+      targets: this, scaleY: 0.2, scaleX: 1.3, y: this.y + 18, alpha: 0, angle: -8,
+      duration: 900, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- desert decor helper
+function spawnDesertDecor(scene, type, x, groundY, scale) {
+  const key = { cactus: 'cactus-1', 'cactus-small': 'cactus-2', skull: 'skull', bones: 'bones',
+    pillar: 'pillar', 'pillar-broken': 'pillar-broken', palm: 'palm' }[type];
+  const img = scene.add.image(x, groundY + (type === 'bones' || type === 'skull' ? 2 : 0), key)
+    .setOrigin(0.5, 1).setScale(scale || 1).setDepth(-2);
+  if (type === 'palm' || type === 'cactus' || type === 'cactus-small') {
+    scene.tweens.add({
+      targets: img, angle: { from: type === 'palm' ? -2 : -0.8, to: type === 'palm' ? 2 : 0.8 },
+      duration: 2200 + ((x * 7) % 900), yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+    });
+  }
+  return img;
 }
 
 // ---------------------------------------------------------------- Coin

@@ -62,6 +62,31 @@ const SFX = {
   gameover() {
     this._tone(320, 0.3, 'sawtooth', 0.18, 0, 90);
   },
+  // ---- Stage 2 ----
+  roar() {
+    this._tone(110, 0.5, 'sawtooth', 0.22, 0, 55);
+    this._tone(165, 0.45, 'square', 0.12, 0.02, 70);
+  },
+  burrow() {
+    this._tone(90, 0.12, 'sawtooth', 0.16, 0, 60);
+    this._tone(80, 0.12, 'sawtooth', 0.14, 0.12, 50);
+    this._tone(70, 0.16, 'sawtooth', 0.12, 0.24, 40);
+  },
+  shoot() {
+    this._tone(900, 0.12, 'square', 0.12, 0, 300);
+  },
+  crumble() {
+    this._tone(140, 0.18, 'sawtooth', 0.12, 0, 70);
+  },
+  gust() {
+    this._tone(320, 0.5, 'sawtooth', 0.05, 0, 120);
+  },
+  rumble() {
+    this._tone(70, 0.25, 'square', 0.08, 0, 50);
+  },
+  sink() {
+    this._tone(220, 0.4, 'triangle', 0.15, 0, 80);
+  },
   win() {
     this._tone(660, 0.1, 'square', 0.15, 0);
     this._tone(880, 0.1, 'square', 0.15, 0.1);

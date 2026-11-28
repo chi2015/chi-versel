@@ -405,4 +405,7 @@ function generateAllTextures(scene) {
   tileKeysByIndex.forEach((key, i) => { if (key) rt.draw(key, i * T, 0); });
   rt.saveTexture('tileset');
   rt.destroy();
+
+  // Stage 2 (desert) art lives in textures-desert.js
+  generateDesertTextures(scene);
 }

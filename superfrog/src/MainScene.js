@@ -23,6 +23,9 @@ class MainScene extends Phaser.Scene {
 
     this.physics.world.setBounds(0, 0, worldW, worldH);
     this.physics.world.gravity.y = 0; // per-body gravity is set explicitly
+    this.theme = level.theme || 'forest';
+    // levels with bottomless pits: no floor at the world's bottom edge, so a fall really is a fall
+    if (level.hasPits) this.physics.world.setBoundsCollision(true, true, true, false);
 
     this.buildBackground(worldW, worldH);
     this.buildTilemapLayers(level);
@@ -33,6 +36,12 @@ class MainScene extends Phaser.Scene {
     this.fruits = [];
     this.crawlers = [];
     this.flyers = [];
+    this.worms = [];
+    this.crumbles = [];
+    this.gusts = [];
+    this.quicksand = [];
+    this.env = { quicksand: false, windX: 0 }; // reused every frame, passed to Player.update
+    this.inSandSince = 0;
     this.spikesGroup = this.physics.add.staticGroup();
 
     this.spawnEntities(level);
@@ -54,6 +63,20 @@ class MainScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.crawlersGroup, this.onEnemyOverlap, undefined, this);
     this.physics.add.overlap(this.player, this.flyersGroup, this.onEnemyOverlap, undefined, this);
     this.physics.add.overlap(this.player, this.spikesGroup, (p, s) => p.hurt(s.x), undefined, this);
+
+    // ---- Stage 2 mechanics ----
+    if (this.worms.length) {
+      this.wormsGroup = this.physics.add.group({ allowGravity: false });
+      this.worms.forEach((w) => { this.wormsGroup.add(w); w.body.moves = false; w.body.enable = false; });
+      this.physics.add.overlap(this.player, this.wormsGroup, this.onEnemyOverlap, undefined, this);
+    }
+    if (this.crumbles.length) {
+      this.crumblesGroup = this.physics.add.group({ allowGravity: false, immovable: true });
+      this.crumbles.forEach((b) => { this.crumblesGroup.add(b); b.initBody(); });
+      this.physics.add.collider(this.player, this.crumblesGroup, (p, b) => {
+        if (p.body.touching.down) b.trigger(this.time.now);
+      }, (p, b) => b.isSolid() && this.oneWayBodyProcess(p, b), this);
+    }
 
     this.coinsGroup = this.physics.add.group();
     this.coins.forEach((c) => this.coinsGroup.add(c));
@@ -103,6 +126,12 @@ class MainScene extends Phaser.Scene {
     if (this.boss) {
       this.physics.add.collider(this.boss, this.solidLayer);
       this.physics.add.overlap(this.player, this.boss, this.onBossOverlap, undefined, this);
+      if (this.boss.stingers) {
+        this.physics.add.overlap(this.player, this.boss.stingers, (p, s) => {
+          if (!s.active) return;
+          if (p.hurt(s.x)) this.boss.retireStinger(s);
+        }, undefined, this);
+      }
     }
 
     // ---- camera ----
@@ -132,8 +161,9 @@ class MainScene extends Phaser.Scene {
     this.events.on('playerDied', () => this.onPlayerDied());
     this.events.on('bossAwake', (health, max) => {
       this.hud.showBossHealth(health, max);
-      this.hud.flashMessage('KING BEETLE! Jump on it 3 times!', 2200);
+      this.hud.flashMessage(`${this.bossName.toUpperCase()}! ${this.bossHint}`, 2600);
     });
+    this.events.on('bossEnraged', () => this.hud.flashMessage(`${this.bossName.toUpperCase()} IS ENRAGED!`, 1800));
     this.events.on('bossHit', (health) => this.hud.setBossHealth(health));
     this.events.on('bossDefeated', () => {
       this.bossDefeated = true;
@@ -150,14 +180,14 @@ class MainScene extends Phaser.Scene {
   doorLockReason() {
     const parts = [];
     if (this.coinsLeft > 0) parts.push(`${this.coinsLeft} coin${this.coinsLeft === 1 ? '' : 's'} left`);
-    if (this.boss && !this.bossDefeated) parts.push('beat the King Beetle');
+    if (this.boss && !this.bossDefeated) parts.push(`beat the ${this.bossName}`);
     return parts.length ? parts.join(' + ') : null;
   }
 
   checkDoorUnlock() {
     if (this.doorUnlocked) return;
     if (this.doorLockReason()) {
-      if (this.coinsLeft === 0) this.hud.flashMessage('ALL COINS! Now beat the King Beetle!', 2200);
+      if (this.coinsLeft === 0) this.hud.flashMessage(`ALL COINS! Now beat the ${this.bossName}!`, 2200);
       return;
     }
     this.doorUnlocked = true;
@@ -182,6 +212,7 @@ class MainScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ background
   buildBackground(worldW, worldH) {
+    if (this.theme === 'desert') { this.buildDesertBackground(worldW, worldH); return; }
     const cam = this.cameras.main;
     const vw = this.scale.width, vh = this.scale.height;
 
@@ -194,6 +225,19 @@ class MainScene extends Phaser.Scene {
       .setOrigin(0, 0).setScrollFactor(0).setDepth(-70).setAlpha(0.8);
 
     this.add.image(worldW * 0.22, 90, 'sun').setScrollFactor(0.15, 0.05).setDepth(-30);
+  }
+
+  buildDesertBackground(worldW) {
+    const vw = this.scale.width, vh = this.scale.height;
+    this.add.image(0, 0, 'sky-desert').setOrigin(0, 0).setScrollFactor(0).setDepth(-100).setDisplaySize(vw, vh);
+    this.add.image(worldW * 0.3, 120, 'sun-desert').setScrollFactor(0.08, 0.04).setDepth(-90);
+    // far dunes + near mesas/pyramid, high enough to show above the horizon line
+    this.duneLayer = this.add.tileSprite(0, vh - 390, vw, 220, 'dune-tile')
+      .setOrigin(0, 0).setScrollFactor(0).setDepth(-70);
+    this.mesaLayer = this.add.tileSprite(0, vh - 350, vw, 220, 'mesa-tile')
+      .setOrigin(0, 0).setScrollFactor(0).setDepth(-60);
+    this.hazeLayer = this.add.tileSprite(0, vh - 300, vw, 40, 'haze-tile')
+      .setOrigin(0, 0).setScrollFactor(0).setDepth(-55).setAlpha(0.35);
   }
 
   // ------------------------------------------------------------ tilemap
@@ -212,7 +256,7 @@ class MainScene extends Phaser.Scene {
 
     const makeLayer = (data, depth) => {
       const map = this.make.tilemap({ data, tileWidth: T, tileHeight: T });
-      const tileset = map.addTilesetImage('tiles', 'tileset', T, T, 0, 0);
+      const tileset = map.addTilesetImage('tiles', this.theme === 'desert' ? 'tileset-desert' : 'tileset', T, T, 0, 0);
       const layer = map.createLayer(0, tileset, 0, 0).setDepth(depth);
       return layer;
     };
@@ -226,6 +270,13 @@ class MainScene extends Phaser.Scene {
     this.ladderLayer = makeLayer(only([TILE.LADDER]), -10);
   }
 
+  /** One-way check against a physics body (crumbling blocks) instead of a tile. */
+  oneWayBodyProcess(player, body) {
+    if (player.body.velocity.y < 0) return false;
+    const prevBottom = player.body.bottom - player.body.deltaY();
+    return prevBottom <= body.body.top + 4;
+  }
+
   oneWayProcess(player, tile) {
     if (player.body.velocity.y < 0) return false;
     const prevBottom = player.body.bottom - player.body.deltaY();
@@ -237,6 +288,9 @@ class MainScene extends Phaser.Scene {
     level.entities.trees.forEach((t) => {
       spawnTree(this, t.col * TILE_SIZE + 16, (t.row + 1) * TILE_SIZE, t.scale);
     });
+    (level.entities.decor || []).forEach((d) => {
+      spawnDesertDecor(this, d.type, d.col * TILE_SIZE + 16, (d.row + 1) * TILE_SIZE, d.scale);
+    });
   }
 
   // ------------------------------------------------------------ entities
@@ -246,25 +300,43 @@ class MainScene extends Phaser.Scene {
     e.mushrooms.forEach((m) => this.mushrooms.push(new Mushroom(this, m.col * TILE_SIZE + 16, m.row * TILE_SIZE + 16)));
     e.fruits.forEach((f) => this.fruits.push(new Fruit(this, f.col * TILE_SIZE + 16, f.row * TILE_SIZE + 16, f.type)));
 
+    const spikeKey = (s) => (s.kind === 'cactus' ? 'spike-cactus' : this.theme === 'desert' ? 'spike-desert' : 'spike');
     e.spikes.forEach((s) => {
-      const spr = this.spikesGroup.create(s.col * TILE_SIZE + 16, s.row * TILE_SIZE + 24, 'spike');
+      const spr = this.spikesGroup.create(s.col * TILE_SIZE + 16, s.row * TILE_SIZE + 24, spikeKey(s));
       spr.setSize(26, 12).setOffset(3, 4).refreshBody();
     });
 
     e.crawlers.forEach((c) => {
       const minX = c.minCol * TILE_SIZE + 8, maxX = c.maxCol * TILE_SIZE + 24;
-      this.crawlers.push(new Crawler(this, minX, c.row * TILE_SIZE + 16, minX, maxX));
+      this.crawlers.push(c.kind === 'scorpion'
+        ? new Scorpion(this, minX, c.row * TILE_SIZE + 16, minX, maxX)
+        : new Crawler(this, minX, c.row * TILE_SIZE + 16, minX, maxX));
     });
 
     e.flyers.forEach((f) => {
       const minX = f.minCol * TILE_SIZE + 8, maxX = f.maxCol * TILE_SIZE + 24;
-      this.flyers.push(new Flyer(this, minX, f.row * TILE_SIZE + 16, minX, maxX, f.amp, f.speed));
+      this.flyers.push(new Flyer(this, minX, f.row * TILE_SIZE + 16, minX, maxX, f.amp, f.speed, f.kind));
+    });
+
+    (e.worms || []).forEach((w) => this.worms.push(new SandWorm(this, w.col * TILE_SIZE + 16, (w.row + 1) * TILE_SIZE)));
+    (e.crumbles || []).forEach((b) => this.crumbles.push(new CrumbleBlock(this, b.col * TILE_SIZE + 16, b.row * TILE_SIZE + 16)));
+    (e.gusts || []).forEach((g) => this.gusts.push(new GustZone(this,
+      g.c0 * TILE_SIZE, g.r0 * TILE_SIZE, (g.c1 + 1) * TILE_SIZE, (g.r1 + 1) * TILE_SIZE, g.dir, g.onMs, g.offMs, g.phaseMs)));
+    (e.quicksand || []).forEach((q) => {
+      const x = q.c0 * TILE_SIZE, y = q.row * TILE_SIZE, w = (q.c1 - q.c0 + 1) * TILE_SIZE, h = q.depth * TILE_SIZE;
+      const body = this.add.tileSprite(x, y, w, h, 'quicksand').setOrigin(0, 0).setDepth(3).setAlpha(0.96);
+      const top = this.add.tileSprite(x, y - 4, w, 8, 'quicksand-top').setOrigin(0, 0).setDepth(3);
+      // the frog counts as "in" once its feet are below the sand surface
+      this.quicksand.push({ x0: x, x1: x + w, y0: y, y1: y + h, body, top });
     });
 
     if (e.boss) {
       const b = e.boss;
-      this.boss = new Boss(this, b.col * TILE_SIZE + 16, b.row * TILE_SIZE + 16,
+      const BossClass = b.type === 'sandstinger' ? Sandstinger : Boss;
+      this.boss = new BossClass(this, b.col * TILE_SIZE + 16, b.row * TILE_SIZE + 16,
         b.minCol * TILE_SIZE + 32, b.maxCol * TILE_SIZE, b.triggerCol * TILE_SIZE);
+      this.bossName = b.name || 'King Beetle';
+      this.bossHint = b.hint || 'Jump on it 3 times!';
     } else {
       this.boss = null;
     }
@@ -276,7 +348,9 @@ class MainScene extends Phaser.Scene {
     // a stomp = falling, and the frog's feet were above the boss's back last frame
     const prevBottom = player.body.bottom - player.body.deltaY();
     const stomping = player.body.velocity.y > 0 && prevBottom <= boss.body.top + 10;
-    if (stomping) {
+    // King Beetle is always stompable; Sandstinger only while patrolling/recovering
+    const stompable = boss.canBeStomped ? boss.canBeStomped(time) || boss.isInvulnerable(time) : true;
+    if (stomping && stompable) {
       player.setVelocityY(PHYSICS.jumpVelocity * 0.85);
       if (boss.hit(time)) this.addScore(1000);
     } else if (!boss.isInvulnerable(time)) {
@@ -327,6 +401,11 @@ class MainScene extends Phaser.Scene {
   update(time, delta) {
     if (this.mountainLayer) this.mountainLayer.tilePositionX = this.cameras.main.scrollX * 0.3;
     if (this.cloudLayer) this.cloudLayer.tilePositionX = this.cameras.main.scrollX * 0.5;
+    if (this.duneLayer) {
+      this.duneLayer.tilePositionX = this.cameras.main.scrollX * 0.15;
+      this.mesaLayer.tilePositionX = this.cameras.main.scrollX * 0.35;
+      this.hazeLayer.tilePositionX = this.cameras.main.scrollX * 0.35 + time * 0.02;
+    }
 
     if (this.gameEnded) return;
 
@@ -350,7 +429,8 @@ class MainScene extends Phaser.Scene {
     const ladderTile = this.ladderLayer.getTileAtWorldXY(this.player.x, this.player.y, true);
     const onLadder = !!(ladderTile && ladderTile.index === TILE.LADDER);
 
-    this.player.update(input, time, delta, onLadder);
+    this.updateEnvironment(time, delta);
+    this.player.update(input, time, delta, onLadder, this.env);
 
     this.crawlers = this.crawlers.filter((c) => c.active);
     this.flyers = this.flyers.filter((f) => f.active);
@@ -364,6 +444,8 @@ class MainScene extends Phaser.Scene {
     this.mushrooms.forEach((m) => m.update(time));
     this.fruits.forEach((f) => f.update(time));
     if (this.boss && this.boss.active) this.boss.update(time, this.player);
+    for (let i = 0; i < this.worms.length; i++) if (this.worms[i].active) this.worms[i].update(time);
+    for (let i = 0; i < this.crumbles.length; i++) this.crumbles[i].update(time);
 
     // safety net: falling out of the world counts as a hit-to-death
     if (this.player.y > this.worldH + 100) {
@@ -371,5 +453,37 @@ class MainScene extends Phaser.Scene {
       this.player.alive = false;
       this.onPlayerDied();
     }
+  }
+
+  /** Stage 2: quicksand + gusts -> this.env for Player.update (no allocations). */
+  updateEnvironment(time, delta) {
+    const p = this.player;
+    let windX = 0;
+    for (let i = 0; i < this.gusts.length; i++) {
+      const g = this.gusts[i];
+      g.update(time, delta);
+      windX += g.pushAt(p.x, p.y);
+    }
+    let inSand = false;
+    for (let i = 0; i < this.quicksand.length; i++) {
+      const q = this.quicksand[i];
+      q.body.tilePositionX = time * 0.01;
+      if (p.alive && p.x >= q.x0 && p.x <= q.x1 && p.body.bottom > q.y0 + 2 && p.body.top < q.y1) {
+        inSand = true;
+        // fully under the surface -> sunk
+        if (p.body.top > q.y0 + 2) { this.killPlayer(); break; }
+      }
+    }
+    if (inSand && !this.env.quicksand) SFX.sink();
+    this.env.quicksand = inSand;
+    this.env.windX = windX;
+  }
+
+  killPlayer() {
+    if (!this.player.alive) return;
+    this.player.health = 0;
+    this.player.alive = false;
+    this.hud.setHealth(0);
+    this.onPlayerDied();
   }
 }
