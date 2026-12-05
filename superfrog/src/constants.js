@@ -131,11 +131,47 @@ const COLORS = {
   wormDark: 0x9a6a38,
   wormMouth: 0xb0283a,
 
+  // ---- Stage 3: inside the pyramid (torch-lit sandstone, lapis + gold, bandages)
+  pyrBrick: 0xb8894e,
+  pyrBrickLight: 0xdcae6c,
+  pyrBrickDark: 0x8a6232,
+  pyrMortar: 0x5e3e1e,
+  pyrBg: 0x2a1c12,
+  pyrBgBrick: 0x3b2818,
+  pyrBgGlyph: 0x5a3e24,
+  stone: 0x9a8a78,
+  stoneDark: 0x5e5246,
+  gold: 0xe8b830,
+  goldDark: 0xa07818,
+  lapis: 0x2a5aa8,
+  lapisDark: 0x173a74,
+  turquoise: 0x3ab8a8,
+  crimson: 0xc0283a,
+  flame: 0xffa020,
+  flameCore: 0xfff0a0,
+  mummy: 0xe8dcc0,
+  mummyDark: 0xa8987a,
+  mummyEye: 0xff5a3a,
+  bat: 0x4a3a5a,
+  batDark: 0x2a1e36,
+  scarab: 0x2a8a76,
+  scarabDark: 0x16483e,
+  curse: 0x7cff8a,
+  curseDark: 0x2a9a4a,
+
   sbossShell: 0xb8442a,
   sbossDark: 0x6a2012,
   sbossBelly: 0xf2c07a,
   sbossGlow: 0xffe066,
   stinger: 0x3a1a0a,
+};
+
+// Pyramid treasures: optional bonus pickups (fruit is worth 50, a coin 100)
+const TREASURES = {
+  emerald: { score: 1000, name: 'EMERALD' },
+  ruby: { score: 1500, name: 'RUBY' },
+  sapphire: { score: 2000, name: 'SAPPHIRE' },
+  crown: { score: 5000, name: 'GOLD CROWN' },
 };
 
 // Stage 2 mechanics tuning (player physics above stay untouched)

@@ -20,7 +20,7 @@ const config = {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [BootScene, StartScene, MainScene, GameOverScene],
+  scene: [BootScene, StartScene, MainScene, PauseScene, GameOverScene],
 };
 
 window.addEventListener('load', () => {

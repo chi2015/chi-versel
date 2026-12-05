@@ -48,11 +48,21 @@ class GameOverScene extends Phaser.Scene {
 
     this.tweens.add({ targets: btn, alpha: 0.4, duration: 600, yoyo: true, repeat: -1 });
 
+    // Esc (or tapping MAIN MENU) leaves to the start screen
+    const menuBtn = allComplete ? null : this.add.text(width / 2, btn.y + 40, '[ ESC / Tap here for Main Menu ]', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#ffffff',
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
     const targetLevelIndex = this.won && this.hasNext ? this.nextLevelIndex : this.levelIndex;
-    const restart = () => (allComplete
-      ? this.scene.start('StartScene')
-      : this.scene.start('MainScene', { levelIndex: targetLevelIndex }));
-    this.input.keyboard.once('keydown-SPACE', restart);
-    this.input.once('pointerdown', restart);
+    let leaving = false;
+    const go = (toMenu) => {
+      if (leaving) return;
+      leaving = true;
+      if (toMenu || allComplete) this.scene.start('StartScene');
+      else this.scene.start('MainScene', { levelIndex: targetLevelIndex });
+    };
+    this.input.keyboard.once('keydown-SPACE', () => go(false));
+    this.input.keyboard.once('keydown-ESC', () => go(true));
+    this.input.once('pointerdown', (pointer, over) => go(!!menuBtn && over.includes(menuBtn)));
   }
 }

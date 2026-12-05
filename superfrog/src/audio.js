@@ -87,6 +87,36 @@ const SFX = {
   sink() {
     this._tone(220, 0.4, 'triangle', 0.15, 0, 80);
   },
+  // ---- Stage 3 ----
+  treasure() {
+    this._tone(1046, 0.08, 'square', 0.12, 0);
+    this._tone(1318, 0.08, 'square', 0.12, 0.07);
+    this._tone(1568, 0.08, 'square', 0.12, 0.14);
+    this._tone(2093, 0.2, 'triangle', 0.14, 0.21);
+  },
+  dart() {
+    this._tone(1400, 0.06, 'square', 0.07, 0, 600);
+  },
+  crush() {
+    this._tone(90, 0.2, 'sawtooth', 0.2, 0, 40);
+    this._tone(60, 0.2, 'square', 0.12, 0.03, 35);
+  },
+  lever() {
+    this._tone(300, 0.06, 'square', 0.12, 0);
+    this._tone(200, 0.08, 'square', 0.12, 0.07);
+  },
+  gate() {
+    this._tone(110, 0.6, 'sawtooth', 0.1, 0, 70);
+    this._tone(440, 0.12, 'square', 0.08, 0.55);
+  },
+  cast() {
+    this._tone(300, 0.5, 'triangle', 0.12, 0, 900);
+  },
+  teleport() {
+    this._tone(600, 0.08, 'square', 0.1, 0);
+    this._tone(900, 0.08, 'square', 0.1, 0.08);
+    this._tone(1300, 0.12, 'square', 0.1, 0.16);
+  },
   win() {
     this._tone(660, 0.1, 'square', 0.15, 0);
     this._tone(880, 0.1, 'square', 0.15, 0.1);

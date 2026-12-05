@@ -32,6 +32,10 @@ split into clear files.
 - **Jump:** `Space`, `Up`, or `W` (tap for a short hop, hold for a higher,
   floatier arc — includes ~100ms coyote time and input buffering)
 - **Climb ladders:** `Up` / `Down` while overlapping a ladder tile
+- **Pause:** `P` or `Esc` (a ⏸ button on touch screens). The pause menu offers
+  RESUME / QUIT TO MENU; `P` / `Esc` resumes
+- **Game Over / Level Complete screen:** `Space` / tap to retry or continue,
+  `Esc` (or tap the "Main Menu" line) to go back to the start screen
 - **Touch devices:** on-screen ◀ ▶ ⤒ buttons appear automatically (detected
   via `game.device.input.touch`)
 
@@ -53,6 +57,10 @@ src/
                          same TILE ids), sky/dunes/mesas, decor, quicksand,
                          crumbling blocks, scorpion/vulture/worm, Sandstinger
   level2.js             Stage 2 level DATA (2-1 … 2-4); loaded before level.js
+  textures-pyramid.js   Stage 3 art: pyramid tiles (+ "tileset-pyramid"), back
+                         wall, torches, glyphs, traps, mummy/bat/scarab, Pharaoh
+  level3.js             Stage 3 level DATA: character-map parser, seeded maze
+                         generator (3-1 … 3-3) and the hand-built 3-4
   level.js              Level DATA ONLY (no Phaser calls): builds a smooth
                          walkable height-map, carves the cave shafts/tunnel,
                          and returns a tile grid + entity spawn list — the
@@ -61,13 +69,15 @@ src/
                          drop-in replacement for this one function
   entities.js            Player, Crawler, Flyer, Boss (King Beetle), Coin, Fruit,
                          Mushroom + tree helper; Stage 2: Scorpion, SandWorm,
-                         CrumbleBlock, GustZone, Sandstinger + desert decor helper
+                         CrumbleBlock, GustZone, Sandstinger + desert decor helper;
+                         Stage 3: Mummy, DartTrap, Crusher, Pharaoh + pyramid decor
   HUD.js                 Top-left hearts + score display
   TouchControls.js       On-screen mobile buttons
   BootScene.js            Generates all textures, then starts MainScene
   MainScene.js            Builds tilemap layers from level.js data, spawns
                           entities, wires colliders/overlaps, camera, input loop
-  GameOverScene.js        Death / level-complete screen with restart
+  PauseScene.js           Pause overlay (resume / quit to menu)
+  GameOverScene.js        Death / level-complete screen with restart / Esc to menu
   main.js                 Phaser.Game config + scene list
 ```
 
@@ -164,6 +174,74 @@ Landing on it mid-attack hurts. At 2 HP it **enrages**: it flashes red, moves
 faster, and its warnings and pauses get shorter. The two high perches are out
 of reach of all three attacks.
 
+## Stage 3 — Inside the Pyramid (levels 3-1 … 3-4)
+
+Stage 3 levels go **up and down as well as sideways**. Each one is a stack of
+4–6 storeys of torch-lit rooms joined by doorways, rope ladders and ledge
+stairs, with a back wall that scrolls in both directions. Levels 3-1 to 3-3 are
+mazes built from a fixed seed in `level3.js`, so the layout is the same every
+time:
+- The rooms form a maze with no loops.
+- You start bottom-left, and the exit door is in the room farthest from the
+  start along the maze.
+- Lever-and-gate pairs block the route. Each gate's lever is in the part of
+  the maze you can reach before that gate, preferring a dead end, so you have
+  to explore.
+
+Every level's coins, levers (in gate order) and exit are checked to be
+reachable with the real jump limits. Levels are written as character maps;
+the legend is at the top of `level3.js`.
+
+| Level | Size (tiles) | Rooms / storeys | New in this level |
+|---|---|---|---|
+| 3-1 Pyramid Gate | 61×32 | 24 / 4 | mazes, ladders and ledge stairs, mummies, bats, dart traps, a gold lever and gate |
+| 3-2 Hall of Traps | 81×39 | 40 / 5 | spiked crushers, fake walls, crumbling floors, scarabs |
+| 3-3 The Labyrinth | 91×46 | 54 / 6 | two lever and gate pairs in sequence (gold, then turquoise), quicksand cellars, everything denser |
+| 3-4 Mummy Pharaoh | 40×30 | climb + 5-tier chamber | boss (6 stomps) |
+
+### Tricks and traps
+- **Lever + gate:** walk into a lever to pull it. The gate with the same
+  colour (gold, turquoise or red) slides up somewhere else in the maze.
+- **Fake wall:** a doorway that looks like solid brick. The only hint is a
+  faint crack, and it turns see-through while you're inside it. Some coins are
+  behind them.
+- **Dart trap:** a stone face in a wall. Its nozzle glows for 0.6 s, then it
+  fires a dart along the floor every 2.6 s. Jump over it.
+- **Crusher:** a spiked block on a chain. It shakes for 0.45 s, slams down,
+  sits for 0.65 s, then slowly winches back up. It only hurts while slamming or
+  sitting.
+- **Crumbling floor:** cracked floor blocks that drop you into the storey
+  below (a setback, not a death). They come back after 3.5 s.
+- **Quicksand cellars:** sinking sand in the bottom storey, as in Stage 2.
+
+### Treasures
+Optional bonus pickups, worth far more than fruit (50) or coins (100):
+**emerald 1,000 · ruby 1,500 · sapphire 2,000 · gold crown 5,000**. In the mazes,
+crowns sit in the deepest dead ends and gems in other dead ends and in rooms
+behind fake walls. 3-4 has a crown on the highest right-hand ledge and gems on
+the tiers. Treasures aren't needed to open the exit door.
+
+### Enemies
+- **Mummy:** shambles slowly, but turns and lurches at double speed when you're
+  on its floor within about 5 tiles.
+- **Bat:** a re-skinned flyer.
+- **Scarab:** a fast re-skinned crawler.
+
+### Boss: Mummy Pharaoh (3-4)
+Takes **6 stomps** (King Beetle 3, Sandstinger 5). It walks the tiers of its
+chamber and turns back at ledge edges. Between walks it casts three spells in
+rotation, raising its arms with its eyes glowing green:
+1. **Curse orb:** a slow orb aimed at you (a fan of 3 when enraged). Orbs
+   pass through ledges.
+2. **Summon:** dust trickles from the ceiling above you for the whole cast,
+   then two scarabs drop there (at most 4 alive).
+3. **Teleport:** it vanishes, and a green sparkle marks the tier where it will
+   reappear.
+
+It can be stomped while walking or recovering after a spell. Landing on it
+mid-cast hurts. At 2 HP it enrages: it flashes red, walks faster (75 → 150) and
+casts quicker (0.76 s → 0.52 s).
+
 ### Cheat codes
 | Level | Code |
 |---|---|
@@ -174,6 +252,10 @@ of reach of all three attacks.
 | 2-2 | 4826 |
 | 2-3 | 6053 |
 | 2-4 | 9381 |
+| 3-1 | 2758 |
+| 3-2 | 6419 |
+| 3-3 | 1384 |
+| 3-4 | 5072 |
 
 ## Technical notes
 

@@ -810,6 +810,383 @@ class Sandstinger extends Phaser.Physics.Arcade.Sprite {
   }
 }
 
+// ============================================================================
+// Stage 3 (pyramid) entities
+// ============================================================================
+
+// ---------------------------------------------------------------- Mummy
+// Shambles slowly; when the frog is on its floor within ~5 tiles it turns and
+// lurches toward it at double speed (still within its patrol bounds).
+class Mummy extends Crawler {
+  constructor(scene, x, y, minX, maxX) {
+    super(scene, x, y, minX, maxX, 'mummy');
+    this.setSize(16, 28).setOffset(6, 6);
+    this.speed = 32;
+  }
+
+  update(time) {
+    if (this.dead) return;
+    const p = this.scene.player;
+    const dx = p.x - this.x;
+    const near = p.alive && Math.abs(dx) < TILE_SIZE * 5 && Math.abs(p.y - this.y) < TILE_SIZE;
+    if (near) this.dir = dx < 0 ? -1 : 1;
+    if (this.x <= this.minX) this.dir = 1;
+    if (this.x >= this.maxX) this.dir = -1;
+    if (this.body.blocked.right) this.dir = -1;
+    if (this.body.blocked.left) this.dir = 1;
+    this.setVelocityX((near ? 68 : this.speed) * this.dir);
+    this.setFlipX(this.dir < 0);
+    this.setTexture(Math.floor(time / (near ? 160 : 300)) % 2 === 0 ? 'mummy-1' : 'mummy-2');
+  }
+}
+
+// ---------------------------------------------------------------- Dart trap
+// A face carved into a wall tile. Every 2.6 s it fires a dart along the floor;
+// for the last 0.6 s before each shot the face flashes red (telegraph).
+class DartTrap {
+  constructor(scene, x, y, dir, phaseMs, darts) {
+    this.scene = scene;
+    this.x = x; this.y = y; this.dir = dir;
+    this.period = 2600;
+    this.phaseMs = phaseMs;
+    this.darts = darts;
+    this.lastT = -1;
+    this.face = scene.add.image(x, y, 'dart-trap').setDepth(1).setFlipX(dir < 0);
+    this.glow = scene.add.image(x + dir * 10, y + 2, 'trap-glow').setDepth(2).setVisible(false);
+  }
+
+  update(time) {
+    const t = (time + this.phaseMs) % this.period;
+    this.glow.setVisible(t > this.period - 600 && Math.floor(t / 90) % 2 === 1);
+    if (this.lastT >= 0 && t < this.lastT) this.fire(time);
+    this.lastT = t;
+  }
+
+  fire(time) {
+    const d = this.darts.get(this.x + this.dir * 28, this.y + 4, 'dart');
+    if (!d) return;
+    d.setActive(true).setVisible(true).setFlipX(this.dir < 0);
+    d.body.enable = true;
+    d.body.setAllowGravity(false);
+    d.body.setSize(16, 4);
+    d.body.reset(this.x + this.dir * 28, this.y + 4);
+    d.setVelocityX(this.dir * 320);
+    d.expireAt = time + 4000;
+    const v = this.scene.cameras.main.worldView;
+    if (this.x > v.x - 64 && this.x < v.right + 64 && this.y > v.y - 64 && this.y < v.bottom + 64) SFX.dart();
+  }
+}
+
+// ---------------------------------------------------------------- Crusher
+// A spiked stone block hanging from the ceiling on a chain. Cycle: wait up ->
+// shake (0.45 s telegraph) -> slam down -> sit (0.65 s) -> slowly winch back up.
+// Hurts while slamming or sitting on the floor; harmless while rising/up.
+class Crusher {
+  constructor(scene, x0, topY, width, floorY, phaseMs) {
+    this.scene = scene;
+    this.x0 = x0; this.topY = topY; this.w = width * TILE_SIZE; this.floorY = floorY;
+    this.block = scene.add.tileSprite(x0, topY, this.w, TILE_SIZE, 'crusher').setOrigin(0, 0).setDepth(2);
+    this.chain = scene.add.tileSprite(x0 + this.w / 2 - 3, topY, 6, 8, 'chain').setOrigin(0, 0).setDepth(1).setVisible(false);
+    this.mode = 'up';
+    this.modeUntil = 1200 + phaseMs;
+    this.y = topY;
+  }
+
+  get x() { return this.x0 + this.w / 2; }
+
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+
+  update(time, delta) {
+    const dt = delta / 1000;
+    if (this.mode === 'up') {
+      if (time >= this.modeUntil) this.setMode('shake', 450, time);
+    } else if (this.mode === 'shake') {
+      this.block.x = this.x0 + (Math.floor(time / 35) % 2 ? 1.5 : -1.5);
+      if (time >= this.modeUntil) { this.block.x = this.x0; this.mode = 'fall'; }
+    } else if (this.mode === 'fall') {
+      this.y = Math.min(this.floorY - TILE_SIZE, this.y + 720 * dt);
+      if (this.y >= this.floorY - TILE_SIZE) {
+        this.setMode('down', 650, time);
+        const v = this.scene.cameras.main.worldView;
+        if (this.x > v.x && this.x < v.right && this.y > v.y && this.y < v.bottom) {
+          SFX.crush();
+          this.scene.cameras.main.shake(90, 0.004);
+        }
+      }
+    } else if (this.mode === 'down') {
+      if (time >= this.modeUntil) this.mode = 'rise';
+    } else if (this.mode === 'rise') {
+      this.y = Math.max(this.topY, this.y - 75 * dt);
+      if (this.y <= this.topY) this.setMode('up', 1500, time);
+    }
+    this.block.y = this.y;
+    const len = this.y - this.topY;
+    this.chain.setVisible(len > 1);
+    if (len > 1) this.chain.setSize(6, len);
+  }
+
+  /** Does it hurt a body right now? */
+  hurts(body) {
+    if (this.mode !== 'fall' && this.mode !== 'down') return false;
+    return body.right > this.x0 + 3 && body.left < this.x0 + this.w - 3
+      && body.bottom > this.y + 6 && body.top < this.y + TILE_SIZE;
+  }
+}
+
+// ---------------------------------------------------------------- Boss: Mummy Pharaoh
+// Stage 3 boss, 6 stomps, in a tall chamber with five tiers of ledges. Loops:
+//   walk (stompable) -> cast (unstompable, arms raised, eyes glow) -> recover (stompable)
+// Casts rotate:
+//   curse orb: a slow green orb aimed at the frog (a fan of 3 when enraged)
+//   summon:    dust trickles from the ceiling above the frog for the whole cast,
+//              then two scarabs drop there (max 4 alive)
+//   teleport:  vanishes; a green sparkle marks the tier it will appear on
+// At 2 HP it enrages: faster walk, shorter casts, 3-orb fans.
+class Pharaoh extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'pharaoh-1');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setSize(28, 58).setOffset(14, 14);
+    this.body.setGravityY(PHYSICS.gravityDown);
+    this.setCollideWorldBounds(true);
+    this.setDepth(5);
+    this.minX = minX; this.maxX = maxX; this.triggerX = triggerX;
+    this.maxHealth = 6;
+    this.health = 6;
+    this.dir = -1;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.spots = [];
+    this.topY = 0;
+    this.target = null;
+    this.summons = [];
+    this.sparkle = scene.add.image(0, 0, 'sparkle').setDepth(6).setVisible(false);
+    this.dust = [0, 1].map(() => scene.add.image(0, 0, 'dustfall').setOrigin(0.5, 0).setDepth(6).setVisible(false));
+    this.projectiles = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 5; i++) {
+      const o = this.projectiles.create(-200, -200, 'curse-orb');
+      o.body.setCircle(6, 3, 3);
+      o.expireAt = 0;
+      this.retireProjectile(o);
+    }
+  }
+
+  /** spots: [{col,row}] cells it can stand/teleport on; topRow: first air row of the chamber. */
+  setSpots(spots, topRow) {
+    this.spots = spots.map((s) => ({ x: s.col * TILE_SIZE + 16, y: (s.row + 1) * TILE_SIZE - 36 }));
+    this.topY = topRow * TILE_SIZE;
+  }
+
+  get walkSpeed() { return [0, 150, 135, 115, 100, 85, 75][this.health]; }
+  get pauseMs() { return [0, 900, 1000, 1400, 1700, 2000, 2200][this.health]; }
+  get castMs() { return this.enraged ? 520 : 760; }
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return (this.mode === 'walk' || this.mode === 'recover') && !this.isInvulnerable(time); }
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+  face(px) { this.dir = px < this.x ? -1 : 1; }
+
+  retireProjectile(o) {
+    o.setActive(false).setVisible(false);
+    o.body.enable = false;
+    o.setVelocity(0, 0);
+  }
+
+  update(time, player) {
+    if (this.dead) return;
+    const grounded = this.body.enable && this.body.blocked.down;
+    const shots = this.projectiles.getChildren();
+    for (let i = 0; i < shots.length; i++) {
+      const o = shots[i];
+      if (!o.active) continue;
+      o.rotation += 0.15;
+      if (time > o.expireAt) this.retireProjectile(o);
+    }
+
+    switch (this.mode) {
+      case 'sleep':
+        this.setVelocityX(0);
+        if (player.x > this.triggerX) {
+          SFX.cast();
+          this.scene.cameras.main.shake(300, 0.007);
+          this.setMode('walk', 1500, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'walk': {
+        // turn at walls, arena bounds and ledge edges
+        const aheadX = this.x + this.dir * 22, footY = this.body.bottom + 6;
+        const floorAhead = this.scene.solidLayer.hasTileAtWorldXY(aheadX, footY) || this.scene.islandLayer.hasTileAtWorldXY(aheadX, footY);
+        if ((grounded && !floorAhead) || (this.dir < 0 && (this.x <= this.minX || this.body.blocked.left))
+          || (this.dir > 0 && (this.x >= this.maxX || this.body.blocked.right))) this.dir = -this.dir;
+        this.setVelocityX(grounded ? this.walkSpeed * this.dir : 0);
+        this.setTexture(Math.floor(time / 180) % 2 === 0 ? 'pharaoh-1' : 'pharaoh-2');
+        if (time >= this.modeUntil && grounded) this.startAttack(time, player);
+        break;
+      }
+      case 'castOrb':
+        this.setVelocityX(0);
+        this.face(player.x);
+        if (time >= this.modeUntil) { this.fireOrbs(time, player); this.setMode('recover', 900, time); }
+        break;
+      case 'castSummon':
+        this.setVelocityX(0);
+        for (let i = 0; i < this.dust.length; i++) {
+          const d = this.dust[i];
+          d.y = this.topY + ((time / 4) % 12);
+          d.setAlpha(0.6 + Math.sin(time / 80 + i) * 0.4);
+        }
+        if (time >= this.modeUntil) {
+          this.dust.forEach((d) => { d.setVisible(false); this.scene.spawnSummon(d.x, this.topY + 24, this.minX, this.maxX); });
+          this.setMode('recover', 900, time);
+        }
+        break;
+      case 'vanish':
+        this.sparkle.setAlpha(0.5 + Math.sin(time / 60) * 0.5);
+        if (time >= this.modeUntil) {
+          this.sparkle.setVisible(false);
+          this.setVisible(true).setAlpha(1);
+          this.body.enable = true;
+          this.body.reset(this.target.x, this.target.y);
+          this.setVelocity(0, 0);
+          SFX.teleport();
+          this.face(player.x);
+          this.setMode('recover', 1000, time);
+        }
+        break;
+      case 'recover':
+        this.setVelocityX(0);
+        this.setTexture('pharaoh-1');
+        if (time >= this.modeUntil) { this.face(player.x); this.setMode('walk', this.pauseMs, time); }
+        break;
+      default:
+        break;
+    }
+
+    this.setFlipX(this.dir < 0);
+    if (this.mode === 'castOrb' || this.mode === 'castSummon') this.setTexture('pharaoh-cast');
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if (this.mode === 'castOrb' || this.mode === 'castSummon') {
+      if (Math.floor(time / 90) % 2) this.setTint(0x9affa8); else this.clearTint();
+    } else if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a);
+    else this.clearTint();
+    if (this.visible && this.mode !== 'vanish') this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  startAttack(time, player) {
+    const kind = ['orb', 'summon', 'teleport'][this.attackIndex % 3];
+    this.attackIndex += 1;
+    this.face(player.x);
+    this.setVelocityX(0);
+    if (kind === 'orb') {
+      SFX.cast();
+      this.setMode('castOrb', this.castMs, time);
+    } else if (kind === 'summon') {
+      this.summons = this.summons.filter((s) => s.active && !s.dead);
+      if (this.summons.length >= 4) { this.setMode('castOrb', this.castMs, time); SFX.cast(); return; }
+      SFX.cast();
+      const xs = [player.x - 56, player.x + 56].map((x) => Phaser.Math.Clamp(x, this.minX, this.maxX));
+      this.dust.forEach((d, i) => d.setPosition(xs[i], this.topY).setVisible(true));
+      this.setMode('castSummon', this.castMs + 300, time);
+    } else {
+      // reappear on one of the three spots nearest the frog (never where it is now)
+      const options = this.spots
+        .filter((s) => Math.abs(s.x - this.x) + Math.abs(s.y - this.y) > 48)
+        .sort((a, b) => (Math.abs(a.x - player.x) + Math.abs(a.y - player.y) * 1.5) - (Math.abs(b.x - player.x) + Math.abs(b.y - player.y) * 1.5))
+        .slice(0, 3);
+      this.target = options[Math.floor(Math.random() * options.length)] || this.spots[0];
+      SFX.teleport();
+      this.body.enable = false;
+      this.setVisible(false);
+      this.sparkle.setPosition(this.target.x, this.target.y).setVisible(true);
+      this.setMode('vanish', this.enraged ? 600 : 850, time);
+    }
+  }
+
+  fireOrbs(time, player) {
+    const n = this.enraged ? 3 : 1;
+    const base = Math.atan2(player.y - (this.y - 10), player.x - this.x);
+    const speed = this.enraged ? 200 : 165;
+    for (let i = 0; i < n; i++) {
+      const o = this.projectiles.getFirst(false);
+      if (!o) break;
+      const a = base + (i - (n - 1) / 2) * 0.32;
+      o.setActive(true).setVisible(true);
+      o.body.enable = true;
+      o.body.reset(this.x + this.dir * 18, this.y - 10);
+      o.setVelocity(Math.cos(a) * speed, Math.sin(a) * speed);
+      o.expireAt = time + 4500;
+    }
+    SFX.shoot();
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    this.setVelocityY(-320);
+    this.face(this.scene.player.x);
+    this.dir = -this.dir;
+    this.setMode('walk', 800, time);
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.sparkle.destroy();
+    this.dust.forEach((d) => d.destroy());
+    this.projectiles.getChildren().forEach((o) => this.retireProjectile(o));
+    this.clearTint();
+    this.setAlpha(1).setVisible(true);
+    SFX.gameover();
+    this.scene.tweens.add({
+      targets: this, scaleY: 0.2, scaleX: 1.3, y: this.y + 24, alpha: 0, angle: 8,
+      duration: 900, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- pyramid decor helper (cell coords)
+function spawnPyramidDecor(scene, type, col, row) {
+  const x = col * TILE_SIZE + 16, y = row * TILE_SIZE + 16;
+  if (type === 'torch') {
+    scene.add.image(x, y, 'torch-glow').setDepth(-3).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.9);
+    scene.add.image(x, y + 4, 'torch').setDepth(-2);
+    const flame = scene.add.image(x, y - 10, 'torch-flame').setOrigin(0.5, 0.9).setDepth(-2);
+    scene.tweens.add({
+      targets: flame, scaleY: { from: 0.85, to: 1.12 }, scaleX: { from: 1.05, to: 0.92 },
+      duration: 140 + ((col * 37 + row * 11) % 90), yoyo: true, repeat: -1,
+    });
+  } else if (type === 'glyph') {
+    scene.add.image(x, y, 'glyph').setDepth(-3).setAlpha(0.9);
+  } else if (type === 'urn') {
+    scene.add.image(x, (row + 1) * TILE_SIZE, 'urn').setOrigin(0.5, 1).setDepth(-2);
+  }
+}
+
 // ---------------------------------------------------------------- desert decor helper
 function spawnDesertDecor(scene, type, x, groundY, scale) {
   const key = { cactus: 'cactus-1', 'cactus-small': 'cactus-2', skull: 'skull', bones: 'bones',
@@ -856,6 +1233,48 @@ class Coin extends Phaser.Physics.Arcade.Sprite {
 
 // ---------------------------------------------------------------- Fruit
 const FRUIT_TYPES = ['apple', 'banana', 'cherry'];
+
+// ---------------------------------------------------------------- Treasure (pyramid gems + crowns)
+// Optional high-value pickup: bobs, glints now and then, and pops up its score.
+class Treasure extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, type) {
+    super(scene, x, y, type === 'crown' ? 'crown-treasure' : `gem-${type}`);
+    this.scene = scene;
+    this.type = type;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.body.setAllowGravity(false);
+    this.body.moves = false;
+    this.setSize(18, 16);
+    this.setDepth(1);
+    this.baseY = y;
+    this.phase = (x * 0.37) % (Math.PI * 2);
+    this.glint = scene.add.image(x + 6, y - 6, 'twinkle').setDepth(2).setAlpha(0);
+  }
+
+  update(time) {
+    if (!this.active || !this.body || !this.body.enable) return;
+    this.y = this.baseY + Math.sin(time / 350 + this.phase) * 3;
+    this.body.reset(this.x, this.y);
+    // a short glint every ~1.6 s
+    const t = (time + this.phase * 300) % 1600;
+    this.glint.setPosition(this.x + 6, this.y - 6).setAlpha(t < 220 ? Math.sin((t / 220) * Math.PI) : 0)
+      .setScale(t < 220 ? 0.6 + (t / 220) * 0.6 : 0.6);
+  }
+
+  collect() {
+    const info = TREASURES[this.type];
+    SFX.treasure();
+    this.body.enable = false;
+    this.glint.destroy();
+    const label = this.scene.add.text(this.x, this.y - 12, `+${info.score}`, {
+      fontFamily: 'monospace', fontSize: '16px', color: '#ffe066', stroke: '#000000', strokeThickness: 4,
+    }).setOrigin(0.5).setDepth(1000);
+    this.scene.tweens.add({ targets: label, y: label.y - 36, alpha: 0, duration: 900, onComplete: () => label.destroy() });
+    this.scene.tweens.add({ targets: this, y: this.y - 18, scale: 1.6, alpha: 0, duration: 320, onComplete: () => this.destroy() });
+    return info;
+  }
+}
 
 class Fruit extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y, type) {
