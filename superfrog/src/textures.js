@@ -410,4 +410,6 @@ function generateAllTextures(scene) {
   generateDesertTextures(scene);
   // Stage 3 (pyramid) art lives in textures-pyramid.js
   generatePyramidTextures(scene);
+  // Stage 4 (river) art lives in textures-river.js
+  generateRiverTextures(scene);
 }

@@ -61,6 +61,10 @@ src/
                          wall, torches, glyphs, traps, mummy/bat/scarab, Pharaoh
   level3.js             Stage 3 level DATA: character-map parser, seeded maze
                          generator (3-1 … 3-3) and the hand-built 3-4
+  textures-river.js     Stage 4 art: river tiles (+ "tileset-river"), water,
+                         hills/tree line, logs, rafts, lily pads, crab,
+                         dragonfly, fish, Croc King
+  level4.js             Stage 4 level DATA (4-1 … 4-4)
   level.js              Level DATA ONLY (no Phaser calls): builds a smooth
                          walkable height-map, carves the cave shafts/tunnel,
                          and returns a tile grid + entity spawn list — the
@@ -70,7 +74,8 @@ src/
   entities.js            Player, Crawler, Flyer, Boss (King Beetle), Coin, Fruit,
                          Mushroom + tree helper; Stage 2: Scorpion, SandWorm,
                          CrumbleBlock, GustZone, Sandstinger + desert decor helper;
-                         Stage 3: Mummy, DartTrap, Crusher, Pharaoh + pyramid decor
+                         Stage 3: Mummy, DartTrap, Crusher, Pharaoh + pyramid decor;
+                         Stage 4: MovingPlatform, LilyPad, Fish, CrocKing + river decor
   HUD.js                 Top-left hearts + score display
   TouchControls.js       On-screen mobile buttons
   BootScene.js            Generates all textures, then starts MainScene
@@ -242,6 +247,48 @@ It can be stomped while walking or recovering after a spell. Landing on it
 mid-cast hurts. At 2 HP it enrages: it flashes red, walks faster (75 → 150) and
 casts quicker (0.76 s → 0.52 s).
 
+## Stage 4 — The River (levels 4-1 … 4-4)
+
+Islands, wooden docks and moving things over a river that runs the whole
+length of each level (`level4.js`, art in `textures-river.js`). **Falling in
+the water costs a heart** and puts you back on the last solid ground or dock
+you stood on. With one heart left it's game over. Stage 4 has no treasures,
+only coins and fruit.
+
+| Level | Cols | Enemies / 100 cols | New in this level |
+|---|---|---|---|
+| 4-1 River Bend | 180 | 10.0 | water, island hopping, docks, floating logs, crabs, dragonflies, leaping fish |
+| 4-2 Lily Marsh | 210 | 11.4 | sinking lily pads, bobbing rafts, faster logs, more fish |
+| 4-3 Rapids | 240 | 12.1 | rapids: logs drifting one way that reappear upstream (two lanes, and one stretch flowing against you) |
+| 4-4 Croc King | 110 | — | boss (7 stomps) |
+
+### River mechanics
+- **Floating log:** floats back and forth and carries you along.
+- **Raft:** bobs up and down; you ride it.
+- **Lily pad:** wobbles for 0.7 s after you land on it, then sinks. It comes
+  back 2.5 s later.
+- **Drifting logs (rapids):** they flow one way, fade out over the last tile and
+  a half, and reappear upstream. Hop off before the end.
+- **Leaping fish:** a ripple shows for 0.6 s, then the fish leaps up to 4–5
+  tiles out of the water. Stomp it on the way down, or wait.
+- **Crabs** walk the islands and banks. **Dragonflies** are re-skinned flyers.
+
+### Boss: Croc King (4-4)
+A crowned crocodile in a pool with a central island, two rock islets, low
+docks and two high perches. It takes **7 stomps** (King Beetle 3, Sandstinger 5,
+Mummy Pharaoh 6). While swimming only its eyes and crown show, and it can't
+hurt you or be hurt. It rotates three moves:
+1. **Leap:** a trail of bubbles follows you along the water, stops and
+   flickers, then it bursts straight up there, jaws first. It reaches the low
+   docks but not the high perches.
+2. **Spit:** it surfaces with its mouth glowing, then lobs water balls at you
+   (3, or 5 when enraged). Sidestep them.
+3. **Bask:** it swims to the central island and lies there. This is the only
+   time it can be stomped. Touching its side hurts.
+
+At 2 HP it enrages: it swims faster (120 → 230), warns less (0.9 s → 0.6 s)
+and basks for less time (2.3 s → 1.6 s).
+
 ### Cheat codes
 | Level | Code |
 |---|---|
@@ -256,6 +303,10 @@ casts quicker (0.76 s → 0.52 s).
 | 3-2 | 6419 |
 | 3-3 | 1384 |
 | 3-4 | 5072 |
+| 4-1 | 8203 |
+| 4-2 | 3946 |
+| 4-3 | 7615 |
+| 4-4 | 2489 |
 
 ## Technical notes
 

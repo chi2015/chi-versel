@@ -87,6 +87,14 @@ const SFX = {
   sink() {
     this._tone(220, 0.4, 'triangle', 0.15, 0, 80);
   },
+  // ---- Stage 4 ----
+  splash() {
+    this._tone(600, 0.18, 'triangle', 0.14, 0, 120);
+    this._tone(260, 0.25, 'sawtooth', 0.06, 0.04, 90);
+  },
+  plop() {
+    this._tone(500, 0.08, 'sine', 0.12, 0, 900);
+  },
   // ---- Stage 3 ----
   treasure() {
     this._tone(1046, 0.08, 'square', 0.12, 0);

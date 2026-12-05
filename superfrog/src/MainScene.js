@@ -13,6 +13,18 @@ class MainScene extends Phaser.Scene {
   create() {
     this.score = 0;
     this.gameEnded = false;
+    // Phaser reuses this scene object between levels, so clear everything that
+    // only some levels create (otherwise a later level sees a destroyed group).
+    ['crumblesGroup', 'dartsGroup', 'fishGroup', 'gatesGroup', 'liliesGroup', 'moversGroup', 'summonsGroup',
+      'treasuresGroup', 'wormsGroup', 'cloudLayer', 'mountainLayer', 'duneLayer', 'mesaLayer', 'hazeLayer',
+      'pyramidBg', 'riverHills', 'riverTrees', 'boss', 'bossName', 'bossHint', 'lastSafe'].forEach((k) => { this[k] = null; });
+    // Same reason: listeners added below are removed when the level shuts down,
+    // or they would pile up (and e.g. pay the boss bonus once per restart).
+    this.levelListeners = [];
+    this.events.once('shutdown', () => {
+      this.levelListeners.forEach(([emitter, name, fn]) => emitter.off(name, fn));
+      this.levelListeners = [];
+    });
 
     const level = buildLevel(this.levelIndex);
     this.level = level;
@@ -48,6 +60,12 @@ class MainScene extends Phaser.Scene {
     this.levers = [];
     this.gates = {};      // lever id -> [gate images]
     this.fakeWalls = [];
+    // Stage 4 (river)
+    this.waterRects = [];
+    this.movers = [];
+    this.lilies = [];
+    this.fishes = [];
+    this.lastSafe = null;
     this.inSandSince = 0;
     this.spikesGroup = this.physics.add.staticGroup();
 
@@ -56,6 +74,7 @@ class MainScene extends Phaser.Scene {
     // ---- player ----
     const start = level.entities.playerStart;
     this.player = new Player(this, start.col * TILE_SIZE + 16, start.row * TILE_SIZE + 16);
+    this.lastSafe = { x: this.player.x, y: this.player.y }; // river levels respawn here until the frog stands somewhere else
 
     this.physics.add.collider(this.player, this.solidLayer);
     this.physics.add.collider(this.player, this.islandLayer, null, this.oneWayProcess, this);
@@ -156,6 +175,14 @@ class MainScene extends Phaser.Scene {
           if (p.hurt(o.x)) this.boss.retireProjectile(o);
         }, undefined, this);
       }
+      if (this.boss instanceof CrocKing) {
+        const T = TILE_SIZE, e = level.entities, b = e.boss;
+        this.boss.setPool(
+          e.water.map((w) => [w.c0 * T, (w.c1 + 1) * T]),
+          { x0: b.islandC0 * T, x1: (b.islandC1 + 1) * T, topY: level.surfaceRow[b.islandC0] * T },
+          level.waterRow * T,
+        );
+      }
       if (this.boss instanceof Pharaoh) {
         // it walks the chamber's tiers, and its summoned scarabs land on them too
         this.physics.add.collider(this.boss, this.islandLayer, null, this.oneWayProcess, this);
@@ -173,6 +200,24 @@ class MainScene extends Phaser.Scene {
         if (!d.active) return;
         if (p.hurt(d.x)) this.retireDart(d);
       }, undefined, this);
+    }
+    // ---- Stage 4 colliders ----
+    if (this.movers.length) {
+      this.moversGroup = this.physics.add.group({ allowGravity: false, immovable: true });
+      this.movers.forEach((m) => { this.moversGroup.add(m); m.initBody(); });
+      this.physics.add.collider(this.player, this.moversGroup, null, (p, m) => this.oneWayBodyProcess(p, m), this);
+    }
+    if (this.lilies.length) {
+      this.liliesGroup = this.physics.add.group({ allowGravity: false, immovable: true });
+      this.lilies.forEach((l) => { this.liliesGroup.add(l); l.initBody(); });
+      this.physics.add.collider(this.player, this.liliesGroup, (p, l) => {
+        if (p.body.touching.down) l.trigger(this.time.now);
+      }, (p, l) => l.isSolid() && this.oneWayBodyProcess(p, l), this);
+    }
+    if (this.fishes.length) {
+      this.fishGroup = this.physics.add.group();
+      this.fishes.forEach((f) => { this.fishGroup.add(f); f.initBody(); });
+      this.physics.add.overlap(this.player, this.fishGroup, this.onEnemyOverlap, undefined, this);
     }
     if (this.gatesGroup) {
       this.physics.add.collider(this.player, this.gatesGroup);
@@ -192,8 +237,8 @@ class MainScene extends Phaser.Scene {
     this.touch = new TouchControls(this);
 
     // ---- pause: P / Esc, or the ⏸ button on touch screens ----
-    this.input.keyboard.on('keydown-P', () => this.pauseGame());
-    this.input.keyboard.on('keydown-ESC', () => this.pauseGame());
+    this.listen(this.input.keyboard, 'keydown-P', () => this.pauseGame());
+    this.listen(this.input.keyboard, 'keydown-ESC', () => this.pauseGame());
     if (this.touch.active) {
       const pb = this.add.text(this.scale.width - 28, 92, '⏸', {
         fontFamily: 'monospace', fontSize: '26px', color: '#ffffff', stroke: '#000000', strokeThickness: 4,
@@ -201,7 +246,7 @@ class MainScene extends Phaser.Scene {
       pb.on('pointerdown', () => this.pauseGame());
     }
     // coming back from the pause menu: forget keys/touches held while paused
-    this.events.on('resume', () => {
+    this.listen(this.events, 'resume', () => {
       this.input.keyboard.resetKeys();
       this.touch.state.left = false; this.touch.state.right = false; this.touch.state.jump = false;
       this.prevTouchJump = false;
@@ -219,16 +264,16 @@ class MainScene extends Phaser.Scene {
     this.hud.setCoinsLeft(this.coinsLeft);
     this.hud.showLevelTitle(`LEVEL ${level.number} ${level.title}`);
 
-    this.events.on('playerHurt', (health) => this.hud.setHealth(health));
-    this.events.on('playerDied', () => this.onPlayerDied());
-    this.events.on('bossAwake', (health, max) => {
+    this.listen(this.events, 'playerHurt', (health) => this.hud.setHealth(health));
+    this.listen(this.events, 'playerDied', () => this.onPlayerDied());
+    this.listen(this.events, 'bossAwake', (health, max) => {
       this.hud.showBossHealth(health, max);
       this.hud.flashMessage(`${this.bossName.toUpperCase()}! ${this.bossHint}`, 2600);
     });
-    this.events.on('leverPulled', (id) => this.openGates(id));
-    this.events.on('bossEnraged', () => this.hud.flashMessage(`${this.bossName.toUpperCase()} IS ENRAGED!`, 1800));
-    this.events.on('bossHit', (health) => this.hud.setBossHealth(health));
-    this.events.on('bossDefeated', () => {
+    this.listen(this.events, 'leverPulled', (id) => this.openGates(id));
+    this.listen(this.events, 'bossEnraged', () => this.hud.flashMessage(`${this.bossName.toUpperCase()} IS ENRAGED!`, 1800));
+    this.listen(this.events, 'bossHit', (health) => this.hud.setBossHealth(health));
+    this.listen(this.events, 'bossDefeated', () => {
       this.bossDefeated = true;
       this.bossDefeatedAt = this.time.now;
       this.addScore(5000);
@@ -276,6 +321,15 @@ class MainScene extends Phaser.Scene {
   // ------------------------------------------------------------ background
   buildBackground(worldW, worldH) {
     if (this.theme === 'desert') { this.buildDesertBackground(worldW, worldH); return; }
+    if (this.theme === 'river') {
+      const vw = this.scale.width, vh = this.scale.height;
+      this.add.image(0, 0, 'sky-river').setOrigin(0, 0).setScrollFactor(0).setDepth(-100).setDisplaySize(vw, vh);
+      this.add.image(worldW * 0.25, 90, 'sun').setScrollFactor(0.15, 0.05).setDepth(-90);
+      this.cloudLayer = this.add.tileSprite(0, 20, vw, 160, 'cloud-tile').setOrigin(0, 0).setScrollFactor(0).setDepth(-80).setAlpha(0.8);
+      this.riverHills = this.add.tileSprite(0, vh - 330, vw, 220, 'hills-tile').setOrigin(0, 0).setScrollFactor(0).setDepth(-70);
+      this.riverTrees = this.add.tileSprite(0, vh - 260, vw, 160, 'treeline-tile').setOrigin(0, 0).setScrollFactor(0).setDepth(-60);
+      return;
+    }
     if (this.theme === 'pyramid') {
       // inside: a dim carved back wall that scrolls at half speed in both directions
       this.pyramidBg = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, 'pyr-bg')
@@ -325,7 +379,7 @@ class MainScene extends Phaser.Scene {
 
     const makeLayer = (data, depth) => {
       const map = this.make.tilemap({ data, tileWidth: T, tileHeight: T });
-      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid' }[this.theme] || 'tileset';
+      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river' }[this.theme] || 'tileset';
       const tileset = map.addTilesetImage('tiles', tilesetKey, T, T, 0, 0);
       const layer = map.createLayer(0, tileset, 0, 0).setDepth(depth);
       return layer;
@@ -360,6 +414,7 @@ class MainScene extends Phaser.Scene {
     });
     (level.entities.decor || []).forEach((d) => {
       if (this.theme === 'pyramid') spawnPyramidDecor(this, d.type, d.col, d.row);
+      else if (this.theme === 'river') spawnRiverDecor(this, d.type, d.col, d.row);
       else spawnDesertDecor(this, d.type, d.col * TILE_SIZE + 16, (d.row + 1) * TILE_SIZE, d.scale);
     });
   }
@@ -383,7 +438,7 @@ class MainScene extends Phaser.Scene {
       let crawler;
       if (c.kind === 'scorpion') crawler = new Scorpion(this, minX, c.row * TILE_SIZE + 16, minX, maxX);
       else if (c.kind === 'mummy') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX);
-      else crawler = new Crawler(this, minX, c.row * TILE_SIZE + 16, minX, maxX, c.kind === 'scarab' ? 'scarab' : undefined);
+      else crawler = new Crawler(this, minX, c.row * TILE_SIZE + 16, minX, maxX, c.kind === 'scarab' || c.kind === 'crab' ? c.kind : undefined);
       if (c.speed) crawler.speed = c.speed;
       this.crawlers.push(crawler);
     });
@@ -423,13 +478,34 @@ class MainScene extends Phaser.Scene {
         (this.gates[g.id] = this.gates[g.id] || []).push(img);
       });
     }
+    // ---- Stage 4: water, moving platforms, lily pads, fish ----
+    (e.water || []).forEach((w) => {
+      const x = w.c0 * T, y = w.row * T, wd = (w.c1 - w.c0 + 1) * T, h = w.depth * T;
+      const body = this.add.tileSprite(x, y, wd, h, 'water').setOrigin(0, 0).setDepth(3).setAlpha(0.88);
+      const top = this.add.tileSprite(x, y - 5, wd, 10, 'water-top').setOrigin(0, 0).setDepth(3);
+      this.waterRects.push({ x0: x, x1: x + wd, y0: y, body, top });
+    });
+    (e.logs || []).forEach((l) => this.movers.push(new MovingPlatform(this, l.minCol * T, l.row * T, `log-${l.width}`,
+      { mode: 'log', minX: l.minCol * T, maxX: l.maxCol * T, speed: l.speed })));
+    (e.rafts || []).forEach((l, i) => this.movers.push(new MovingPlatform(this, l.col * T, l.row * T, `raft-${l.width}`,
+      { mode: 'raft', amp: l.amp * T * 0.5, periodMs: l.periodMs, phase: i * 1.7 })));
+    (e.drifters || []).forEach((l) => {
+      for (let k = 0; k < l.count; k++) {
+        const span = (l.maxCol - l.minCol) * T;
+        this.movers.push(new MovingPlatform(this, l.minCol * T + (span / l.count) * k, l.row * T, `log-${l.width}`,
+          { mode: 'drift', minX: l.minCol * T, maxX: l.maxCol * T - (l.width - 1) * T, speed: l.speed }));
+      }
+    });
+    (e.lilies || []).forEach((l) => this.lilies.push(new LilyPad(this, l.col * T + 16, level.waterRow * T - 3)));
+    (e.fish || []).forEach((f) => this.fishes.push(new Fish(this, f.col * T + 16, level.waterRow * T, f.rows, f.periodMs, f.phaseMs)));
+
     (e.fakeWalls || []).forEach((f) => {
       this.fakeWalls.push(this.add.image(f.col * T + 16, f.row * T + 16, 'fake-wall').setDepth(4));
     });
 
     if (e.boss) {
       const b = e.boss;
-      const BossClass = b.type === 'sandstinger' ? Sandstinger : b.type === 'pharaoh' ? Pharaoh : Boss;
+      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing }[b.type] || Boss;
       this.boss = new BossClass(this, b.col * TILE_SIZE + 16, b.row * TILE_SIZE + 16,
         b.minCol * TILE_SIZE + 32, b.maxCol * TILE_SIZE, b.triggerCol * TILE_SIZE);
       if (b.spots) this.boss.setSpots(b.spots, b.topRow);
@@ -437,6 +513,53 @@ class MainScene extends Phaser.Scene {
       this.bossHint = b.hint || 'Jump on it 3 times!';
     } else {
       this.boss = null;
+    }
+  }
+
+  // ------------------------------------------------------------ Stage 4: river
+  spawnSplash(x) {
+    const img = this.add.image(x, this.level.waterRow * TILE_SIZE, 'splash').setOrigin(0.5, 1).setDepth(4);
+    this.tweens.add({ targets: img, scaleY: 1.4, alpha: 0, duration: 450, onComplete: () => img.destroy() });
+  }
+
+  /** Falling in the river: lose a heart and go back to the last solid ground. */
+  splashDown() {
+    const p = this.player;
+    SFX.splash();
+    this.spawnSplash(p.x);
+    if (p.health <= 1 || !this.lastSafe) { this.killPlayer(); return; }
+    p.health -= 1;
+    this.hud.setHealth(p.health);
+    p.setPosition(this.lastSafe.x, this.lastSafe.y);
+    p.setVelocity(0, 0);
+    p.setAcceleration(0, 0);
+    p.invincible = true;
+    p.invincibleUntil = this.time.now + PHYSICS.invincibleMs;
+    this.cameras.main.flash(200, 200, 230, 255);
+    this.hud.flashMessage('SPLASH! -1 heart', 1200);
+  }
+
+  updateRiver(time) {
+    const p = this.player, pb = p.body;
+    for (let i = 0; i < this.waterRects.length; i++) {
+      const w = this.waterRects[i];
+      w.body.tilePositionX = time * 0.02;
+      w.top.tilePositionX = -time * 0.03;
+    }
+    for (let i = 0; i < this.movers.length; i++) this.movers[i].update(time);
+    for (let i = 0; i < this.lilies.length; i++) this.lilies[i].update(time);
+    for (let i = 0; i < this.fishes.length; i++) if (this.fishes[i].active) this.fishes[i].update(time);
+    if (!p.alive) return;
+    // remember the last spot of solid ground / dock (not moving platforms or lilies)
+    if (pb.blocked.down) {
+      if (this.hasGround(p.x, pb.bottom + 2)) {
+        if (!this.lastSafe) this.lastSafe = { x: 0, y: 0 };
+        this.lastSafe.x = p.x; this.lastSafe.y = p.y - 2;
+      }
+    }
+    for (let i = 0; i < this.waterRects.length; i++) {
+      const w = this.waterRects[i];
+      if (p.x > w.x0 && p.x < w.x1 && pb.bottom > w.y0 + 12) { this.splashDown(); break; }
     }
   }
 
@@ -552,6 +675,20 @@ class MainScene extends Phaser.Scene {
   }
 
   // ------------------------------------------------------------ update
+  /** Is there a real ground or ledge tile at this world point? (empty cells are index 0, not -1) */
+  hasGround(x, y) {
+    const a = this.solidLayer.getTileAtWorldXY(x, y);
+    if (a && a.index > 0) return true;
+    const b = this.islandLayer.getTileAtWorldXY(x, y);
+    return !!(b && b.index > 0);
+  }
+
+  /** emitter.on(name, fn), removed again when this level shuts down. */
+  listen(emitter, name, fn) {
+    emitter.on(name, fn);
+    this.levelListeners.push([emitter, name, fn]);
+  }
+
   pauseGame() {
     if (this.gameEnded || !this.scene.isActive()) return;
     SFX.blip();
@@ -562,6 +699,10 @@ class MainScene extends Phaser.Scene {
   update(time, delta) {
     if (this.mountainLayer) this.mountainLayer.tilePositionX = this.cameras.main.scrollX * 0.3;
     if (this.cloudLayer) this.cloudLayer.tilePositionX = this.cameras.main.scrollX * 0.5;
+    if (this.riverHills) {
+      this.riverHills.tilePositionX = this.cameras.main.scrollX * 0.2;
+      this.riverTrees.tilePositionX = this.cameras.main.scrollX * 0.4;
+    }
     if (this.pyramidBg) {
       this.pyramidBg.tilePositionX = this.cameras.main.scrollX * 0.5;
       this.pyramidBg.tilePositionY = this.cameras.main.scrollY * 0.5;
@@ -613,6 +754,7 @@ class MainScene extends Phaser.Scene {
     for (let i = 0; i < this.worms.length; i++) if (this.worms[i].active) this.worms[i].update(time);
     for (let i = 0; i < this.crumbles.length; i++) this.crumbles[i].update(time);
     this.updateTraps(time, delta);
+    if (this.theme === 'river') this.updateRiver(time);
 
     // safety net: falling out of the world counts as a hit-to-death
     if (this.player.y > this.worldH + 100) {

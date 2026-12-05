@@ -1023,7 +1023,7 @@ class Pharaoh extends Phaser.Physics.Arcade.Sprite {
       case 'walk': {
         // turn at walls, arena bounds and ledge edges
         const aheadX = this.x + this.dir * 22, footY = this.body.bottom + 6;
-        const floorAhead = this.scene.solidLayer.hasTileAtWorldXY(aheadX, footY) || this.scene.islandLayer.hasTileAtWorldXY(aheadX, footY);
+        const floorAhead = this.scene.hasGround(aheadX, footY);
         if ((grounded && !floorAhead) || (this.dir < 0 && (this.x <= this.minX || this.body.blocked.left))
           || (this.dir > 0 && (this.x >= this.maxX || this.body.blocked.right))) this.dir = -this.dir;
         this.setVelocityX(grounded ? this.walkSpeed * this.dir : 0);
@@ -1167,6 +1167,475 @@ class Pharaoh extends Phaser.Physics.Arcade.Sprite {
       },
     });
   }
+}
+
+// ============================================================================
+// Stage 4 (river) entities
+// ============================================================================
+
+// ---------------------------------------------------------------- Moving platform (log / raft / drifting log)
+// One-way platform driven by velocity, so Arcade carries a frog riding it.
+//   mode 'log':   floats back and forth between minX and maxX (left edge, px)
+//   mode 'raft':  bobs up and down around baseY by amp px
+//   mode 'drift': drifts one way at speed; fades out over the last tile and a
+//                 half, then reappears at the upstream end (rapids)
+class MovingPlatform extends Phaser.Physics.Arcade.Image {
+  constructor(scene, x, y, key, opts) {
+    super(scene, x, y, key);
+    this.scene = scene;
+    scene.add.existing(this);
+    this.setOrigin(0, 0).setDepth(2);
+    Object.assign(this, opts);
+    this.baseY = y;
+    this.dir = opts.speed < 0 ? -1 : 1;
+  }
+
+  /** Call after it has been added to a physics group. */
+  initBody() {
+    this.body.setAllowGravity(false);
+    this.body.setImmovable(true);
+    this.body.setSize(this.width, 12).setOffset(0, 1);
+    this.body.friction.x = 1;
+    this.body.checkCollision.down = false;
+    this.body.checkCollision.left = false;
+    this.body.checkCollision.right = false;
+  }
+
+  update(time) {
+    if (this.mode === 'log') {
+      if (this.x <= this.minX) this.dir = 1;
+      if (this.x >= this.maxX) this.dir = -1;
+      this.setVelocityX(Math.abs(this.speed) * this.dir);
+    } else if (this.mode === 'raft') {
+      const w = (Math.PI * 2) / this.periodMs;
+      // velocity = derivative of the bob, so riders move with it smoothly
+      this.setVelocityY(Math.cos(time * w + this.phase) * this.amp * w * 1000);
+      if (Math.abs(this.y - (this.baseY + Math.sin(time * w + this.phase) * this.amp)) > 6) {
+        this.body.reset(this.x, this.baseY + Math.sin(time * w + this.phase) * this.amp);
+      }
+    } else if (this.mode === 'drift') {
+      this.setVelocityX(this.speed);
+      const end = this.speed > 0 ? this.maxX : this.minX;
+      const left = this.speed > 0 ? end - this.x : this.x - end;
+      this.setAlpha(Phaser.Math.Clamp(left / (TILE_SIZE * 1.5), 0, 1));
+      if (left <= 0) {
+        this.body.reset(this.speed > 0 ? this.minX : this.maxX, this.baseY);
+        this.setVelocityX(this.speed);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Lily pad
+// Floats on the surface; ~0.7 s after the frog lands it sinks (frog goes in
+// the water if still on it), then resurfaces 2.5 s later.
+class LilyPad extends Phaser.Physics.Arcade.Image {
+  constructor(scene, x, y) {
+    super(scene, x, y, 'lily');
+    this.scene = scene;
+    scene.add.existing(this);
+    this.setDepth(4);
+    this.homeY = y;
+    this.mode = 'idle';
+    this.modeUntil = 0;
+  }
+
+  initBody() {
+    this.body.setAllowGravity(false);
+    this.body.setImmovable(true);
+    this.body.moves = false;
+    this.body.setSize(32, 8).setOffset(2, 1);
+  }
+
+  isSolid() { return this.mode === 'idle' || this.mode === 'wobble'; }
+
+  trigger(time) {
+    if (this.mode !== 'idle') return;
+    this.mode = 'wobble';
+    this.modeUntil = time + 700;
+  }
+
+  update(time) {
+    if (this.mode === 'wobble') {
+      this.angle = Math.sin(time / 40) * 4;
+      if (time >= this.modeUntil) {
+        this.mode = 'sunk';
+        this.modeUntil = time + 2500;
+        this.angle = 0;
+        SFX.plop();
+        this.scene.tweens.add({ targets: this, y: this.homeY + 14, alpha: 0.25, duration: 250 });
+      }
+    } else if (this.mode === 'sunk' && time >= this.modeUntil) {
+      this.mode = 'rising';
+      this.scene.tweens.add({
+        targets: this, y: this.homeY, alpha: 1, duration: 400,
+        onComplete: () => { this.mode = 'idle'; this.body.reset(this.x, this.homeY); },
+      });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Leaping fish
+// Waits under the water; a ripple shows for 0.6 s, then it leaps straight up
+// `rows` tiles and falls back in. Stompable on the way down; hurts otherwise.
+class Fish extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, waterY, rows, periodMs, phaseMs) {
+    super(scene, x, waterY + 20, 'fish-1');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setDepth(2);
+    this.waterY = waterY;
+    this.rows = rows; this.periodMs = periodMs; this.phaseMs = phaseMs;
+    this.ripple = scene.add.image(x, waterY + 1, 'ripple').setDepth(4).setVisible(false);
+    this.mode = 'wait';
+    this.dead = false;
+    this.lastT = -1;
+  }
+
+  /** Call after it has been added to a physics group. */
+  initBody() {
+    this.body.setSize(16, 22).setOffset(6, 4);
+    this.body.enable = false;
+    this.setVisible(false);
+  }
+
+  update(time) {
+    if (this.dead) return;
+    const t = (time + this.phaseMs) % this.periodMs;
+    if (this.mode === 'wait') {
+      this.ripple.setVisible(t > this.periodMs - 600).setScale(1 + (Math.floor(time / 120) % 2) * 0.2, 1);
+      if (this.lastT >= 0 && t < this.lastT) {
+        this.ripple.setVisible(false);
+        this.mode = 'jump';
+        this.setVisible(true).setFlipY(false);
+        this.body.enable = true;
+        this.body.reset(this.x, this.waterY + 10);
+        this.body.setGravityY(PHYSICS.gravityDown);
+        this.setVelocityY(-Math.sqrt(2 * PHYSICS.gravityDown * this.rows * TILE_SIZE));
+      }
+    } else if (this.mode === 'jump') {
+      this.setTexture(Math.floor(time / 100) % 2 ? 'fish-1' : 'fish-2');
+      this.setFlipY(this.body.velocity.y > 0);
+      if (this.body.velocity.y > 0 && this.y > this.waterY + 16) {
+        this.mode = 'wait';
+        this.body.enable = false;
+        this.setVisible(false);
+        this.setVelocity(0, 0);
+      }
+    }
+    this.lastT = t;
+  }
+
+  stomp() {
+    if (this.dead) return;
+    this.dead = true;
+    SFX.stomp();
+    this.body.enable = false;
+    this.ripple.destroy();
+    this.scene.tweens.add({ targets: this, scaleY: 0.2, alpha: 0, angle: 90, duration: 250, onComplete: () => this.destroy() });
+  }
+}
+
+// ---------------------------------------------------------------- Boss: Croc King
+// Stage 4 boss, 7 stomps. Swims the pool (only snout, eyes and crown show; it
+// can't be hit or hurt you then) and rotates three moves:
+//   leap: a trail of bubbles follows the frog's x along the water, stops and
+//         flickers, then the croc bursts straight up there, jaws first (reaches
+//         the low docks, not the high perches)
+//   spit: surfaces with its mouth glowing, then lobs water balls at the frog
+//         (3, or 5 when enraged)
+//   bask: swims to the central island and lies on it — the only time it can
+//         be stomped (touching its side hurts)
+// At 2 HP it enrages: faster swimming, shorter warnings, shorter basking.
+class CrocKing extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'croc-eyes');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setDepth(5);
+    this.body.setAllowGravity(false);
+    this.body.enable = false;
+    this.minX = minX; this.maxX = maxX; this.triggerX = triggerX;
+    this.maxHealth = 7;
+    this.health = 7;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.dir = -1;
+    this.waterRuns = [];
+    this.waterY = y;
+    this.island = null;
+    this.targetX = x;
+    this.shotsLeft = 0;
+    this.bubbles = scene.add.image(x, y, 'bubbles').setDepth(4).setVisible(false);
+    this.projectiles = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 6; i++) {
+      const o = this.projectiles.create(-200, -200, 'water-ball');
+      o.body.setCircle(6, 2, 2);
+      o.expireAt = 0;
+      this.retireProjectile(o);
+    }
+  }
+
+  /** waterRuns: [[x0, x1]] px of open water; island: { x0, x1, topY } px. */
+  setPool(waterRuns, island, waterY) {
+    this.waterRuns = waterRuns;
+    this.island = island;
+    this.waterY = waterY;
+    this.y = waterY + 4;
+  }
+
+  get swimSpeed() { return [0, 230, 200, 170, 150, 135, 120, 110][this.health]; }
+  get pauseMs() { return [0, 700, 900, 1300, 1500, 1700, 1900, 2100][this.health]; }
+  get warnMs() { return this.enraged ? 600 : 900; }
+  get baskMs() { return this.enraged ? 1600 : 2300; }
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return this.mode === 'bask' && !this.isInvulnerable(time); }
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+
+  isWater(x) { return this.waterRuns.some(([a, b]) => x >= a + 8 && x <= b - 8); }
+  /** nearest open-water x to px (inside the pool bounds) */
+  waterX(px) {
+    let best = null, bestD = Infinity;
+    const x = Phaser.Math.Clamp(px, this.minX, this.maxX);
+    for (let i = 0; i < this.waterRuns.length; i++) {
+      const [a, b] = this.waterRuns[i];
+      const cx = Phaser.Math.Clamp(x, a + 24, b - 24);
+      if (b - a < 48 || cx < this.minX - 32 || cx > this.maxX + 32) continue;
+      const d = Math.abs(cx - x);
+      if (d < bestD) { bestD = d; best = cx; }
+    }
+    return best === null ? this.x : best;
+  }
+
+  retireProjectile(o) {
+    o.setActive(false).setVisible(false);
+    o.body.enable = false;
+    o.setVelocity(0, 0);
+  }
+
+  swimToward(x, speed, dt) {
+    const step = speed * dt;
+    const d = x - this.x;
+    if (Math.abs(d) > 2) this.dir = d < 0 ? -1 : 1;
+    this.x += Phaser.Math.Clamp(d, -step, step);
+    this.y = this.waterY + 4 + Math.sin(this.scene.time.now / 300) * 2;
+    this.setVisible(this.isWater(this.x));
+  }
+
+  submerge() {
+    this.body.enable = false;
+    this.setTexture('croc-eyes').setAngle(0);
+    this.setVelocity(0, 0);
+    this.y = this.waterY + 4;
+  }
+
+  update(time, player) {
+    if (this.dead) return;
+    const dt = this.scene.game.loop.delta / 1000;
+    const shots = this.projectiles.getChildren();
+    for (let i = 0; i < shots.length; i++) {
+      const o = shots[i];
+      if (o.active && (time > o.expireAt || o.y > this.waterY + 12)) this.retireProjectile(o);
+    }
+
+    switch (this.mode) {
+      case 'sleep':
+        this.y = this.waterY + 4 + Math.sin(time / 400) * 2;
+        if (player.x > this.triggerX) {
+          SFX.roar();
+          this.scene.cameras.main.shake(300, 0.006);
+          this.setMode('swim', 1500, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'swim':
+        this.swimToward(this.waterX(player.x), this.swimSpeed, dt);
+        if (time >= this.modeUntil) this.startAttack(time, player);
+        break;
+      case 'stalk': {
+        // bubbles follow the frog, then stop and flicker for the last 0.3 s
+        if (this.modeUntil - time > 300) this.targetX = this.waterX(player.x);
+        this.bubbles.setPosition(this.targetX, this.waterY - 4)
+          .setVisible(this.modeUntil - time > 300 || Math.floor(time / 60) % 2 === 0);
+        if (time >= this.modeUntil) {
+          this.bubbles.setVisible(false);
+          this.x = this.targetX;
+          this.setTexture('croc-leap').setVisible(true).setAngle(0);
+          this.body.enable = true;
+          this.body.setSize(30, 84).setOffset(15, 8);
+          this.body.reset(this.targetX, this.waterY + 40);
+          this.body.setAllowGravity(true);
+          this.body.setGravityY(PHYSICS.gravityDown);
+          this.setVelocity(0, -760);
+          SFX.splash();
+          this.scene.spawnSplash(this.targetX);
+          this.mode = 'leap';
+        }
+        break;
+      }
+      case 'leap':
+        // back in once it falls past the surface (it can also land on the riverbed)
+        if ((this.body.velocity.y > 0 && this.y > this.waterY) || (this.body.blocked.down && time - this.modeUntil > 300)) {
+          this.body.setAllowGravity(false);
+          SFX.splash();
+          this.scene.spawnSplash(this.x);
+          this.submerge();
+          this.setMode('swim', this.pauseMs, time);
+        }
+        break;
+      case 'spitWind':
+        if (Math.floor(time / 90) % 2) this.setTint(0xff9a7a); else this.clearTint();
+        if (time >= this.modeUntil) {
+          this.clearTint();
+          this.shotsLeft = this.enraged ? 5 : 3;
+          this.fireBalls(time, player);
+          this.setMode('spitDone', 500, time);
+        }
+        break;
+      case 'spitDone':
+        if (time >= this.modeUntil) { this.submerge(); this.setMode('swim', this.pauseMs, time); }
+        break;
+      case 'toIsland': {
+        const edge = Math.abs(this.x - this.island.x0) < Math.abs(this.x - this.island.x1) ? this.island.x0 - 30 : this.island.x1 + 30;
+        this.swimToward(edge, this.swimSpeed * 1.3, dt);
+        if (Math.abs(this.x - edge) < 4 || time >= this.modeUntil) {
+          // climb out and lie on the island
+          this.setVisible(true).setTexture('croc-bask-1');
+          this.dir = this.x < this.island.x0 ? 1 : -1;
+          const cx = (this.island.x0 + this.island.x1) / 2;
+          this.body.enable = true;
+          this.body.setAllowGravity(false);
+          this.body.setSize(100, 26).setOffset(14, 12);
+          this.body.reset(cx, this.island.topY - 18);
+          this.setVelocity(0, 0);
+          SFX.splash();
+          this.setMode('bask', this.baskMs, time);
+        }
+        break;
+      }
+      case 'bask':
+        this.setTexture(Math.floor(time / 500) % 2 ? 'croc-bask-1' : 'croc-bask-2');
+        if (time >= this.modeUntil) this.leaveIsland(time);
+        break;
+      default:
+        break;
+    }
+
+    this.setFlipX(this.dir < 0);
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if (this.mode !== 'spitWind') {
+      if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a); else this.clearTint();
+    }
+    if (this.visible) this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  leaveIsland(time) {
+    // slide off the near side back into the water
+    const toLeft = this.x - this.island.x0 < this.island.x1 - this.x;
+    this.x = toLeft ? this.island.x0 - 30 : this.island.x1 + 30;
+    SFX.splash();
+    this.scene.spawnSplash(this.x);
+    this.submerge();
+    this.setMode('swim', this.pauseMs, time);
+  }
+
+  startAttack(time, player) {
+    const kind = ['leap', 'spit', 'bask'][this.attackIndex % 3];
+    this.attackIndex += 1;
+    if (kind === 'leap') {
+      this.setVisible(false);
+      this.targetX = this.waterX(player.x);
+      this.setMode('stalk', this.warnMs + 300, time);
+    } else if (kind === 'spit') {
+      // pop up where it is, facing the frog
+      this.dir = player.x < this.x ? -1 : 1;
+      this.x = this.waterX(this.x);
+      this.setTexture('croc-surface').setVisible(true);
+      this.body.enable = true;
+      this.body.setAllowGravity(false);
+      this.body.setSize(60, 20).setOffset(20, 8);
+      this.body.reset(this.x, this.waterY - 10);
+      this.setVelocity(0, 0);
+      SFX.cast();
+      this.setMode('spitWind', this.warnMs - 200, time);
+    } else {
+      this.setMode('toIsland', 3000, time);
+    }
+  }
+
+  fireBalls(time, player) {
+    const n = this.shotsLeft;
+    const g = 900;
+    for (let i = 0; i < n; i++) {
+      const o = this.projectiles.getFirst(false);
+      if (!o) break;
+      const t = 0.75 + i * 0.12;                   // different flight times = a spread
+      const sx = this.x + this.dir * 40, sy = this.waterY - 20;
+      const tx = player.x + (i - (n - 1) / 2) * 24;
+      o.setActive(true).setVisible(true);
+      o.body.enable = true;
+      o.body.setAllowGravity(true);
+      o.body.setGravityY(g);
+      o.body.reset(sx, sy);
+      o.setVelocity((tx - sx) / t, (player.y - sy) / t - 0.5 * g * t);
+      o.expireAt = time + 3000;
+    }
+    SFX.shoot();
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    this.leaveIsland(time);
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.bubbles.destroy();
+    this.projectiles.getChildren().forEach((o) => this.retireProjectile(o));
+    this.clearTint();
+    this.setAlpha(1).setVisible(true);
+    SFX.gameover();
+    this.scene.tweens.add({
+      targets: this, scaleY: 0.2, scaleX: 1.2, y: this.y + 10, alpha: 0, duration: 900, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- river decor helper (cell coords)
+function spawnRiverDecor(scene, type, col, row) {
+  const x = col * TILE_SIZE + 16, y = (row + 1) * TILE_SIZE;
+  const img = scene.add.image(x, y + 2, type).setOrigin(0.5, 1).setDepth(-2);
+  if (type === 'reeds' || type === 'cattail') {
+    scene.tweens.add({ targets: img, angle: { from: -3, to: 3 }, duration: 1400 + ((col * 53) % 600), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+  return img;
 }
 
 // ---------------------------------------------------------------- pyramid decor helper (cell coords)
