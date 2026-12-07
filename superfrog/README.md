@@ -65,6 +65,11 @@ src/
                          hills/tree line, logs, rafts, lily pads, crab,
                          dragonfly, fish, Croc King
   level4.js             Stage 4 level DATA (4-1 … 4-4)
+  textures-ship.js      Stage 5 art: ship tiles (+ "tileset-ship"), sea, sunset
+                         sky/horizon/far ships, masts/sails/flags, ship props,
+                         cannon, barrels, sail trampoline, rowboat, cargo lift,
+                         rat/pirate/parrot/gull/shark, chest + pearl, Captain Barnacle
+  level5.js             Stage 5 level DATA (5-1 … 5-4)
   level.js              Level DATA ONLY (no Phaser calls): builds a smooth
                          walkable height-map, carves the cave shafts/tunnel,
                          and returns a tile grid + entity spawn list — the
@@ -75,7 +80,9 @@ src/
                          Mushroom + tree helper; Stage 2: Scorpion, SandWorm,
                          CrumbleBlock, GustZone, Sandstinger + desert decor helper;
                          Stage 3: Mummy, DartTrap, Crusher, Pharaoh + pyramid decor;
-                         Stage 4: MovingPlatform, LilyPad, Fish, CrocKing + river decor
+                         Stage 4: MovingPlatform, LilyPad, Fish, CrocKing + river decor;
+                         Stage 5: Pirate, Cannon, Barrel, BarrelChute, Bouncer,
+                         CaptainBarnacle + ship decor
   HUD.js                 Top-left hearts + score display
   TouchControls.js       On-screen mobile buttons
   BootScene.js            Generates all textures, then starts MainScene
@@ -289,6 +296,58 @@ hurt you or be hurt. It rotates three moves:
 At 2 HP it enrages: it swims faster (120 → 230), warns less (0.9 s → 0.6 s)
 and basks for less time (2.3 s → 1.6 s).
 
+## Stage 5 — Pirate Ships (levels 5-1 … 5-4)
+
+A fleet of sailing ships on the open sea at sunset (`level5.js`, art in
+`textures-ship.js`). The sea works like the river: **falling in costs a heart**
+and puts you back on the last solid deck you stood on. Each level spreads
+vertically as well as across: **masts** with rope rigging (climb it like a
+ladder), yards and a crow's nest above the deck, and **cargo holds** reached
+through hatches below it. Treasures are back: gems, crowns, **pearls** (1200)
+and **treasure chests** (3000).
+
+| Level | Cols | Enemies / 100 cols | New in this level |
+|---|---|---|---|
+| 5-1 Harbour | 190 | 10.0 | pier and two moored ships: masts, holds, cannons, rolling barrels, a rowboat, a sail trampoline, rats, pirates, parrots, gulls, sharks |
+| 5-2 Gun Deck | 220 | 11.8 | two-level warships: cannons firing along the gun deck, a cargo well with a lift, a high stern castle with the exit on top |
+| 5-3 Stormy Seas | 250 | 12.4 | open water between ships crossed by lifts and rowboats, deep holds with shelves, crossfire from cannons facing each other |
+| 5-4 Captain Barnacle | 100 | — | boss (6 stomps) |
+
+### Ship mechanics (tuning in `SHIP` in `constants.js`)
+- **Cannon:** its fuse sparks for 0.7 s, then it fires a cannonball level along
+  the deck at knee-to-head height. Jump it. Balls burst on walls and fly about
+  25 tiles at most.
+- **Barrel chute:** a stack of barrels rolls one out every few seconds. Barrels
+  roll along decks and gangplanks, drop off edges, splash into the sea and
+  smash on walls (they also drop into open hatches). Jump them, or stomp
+  them (+100).
+- **Sail trampoline:** landing on it launches you about 5 rows, or about 9 if
+  you hold jump. Walking into it from the side does nothing.
+- **Rowboat:** floats back and forth across a gap and carries you. Ship sides
+  have rope boarding nets to climb up from it.
+- **Cargo lift:** a pallet on ropes that rides up and down (4–5 rows).
+- **Leaping shark:** like the river fish (ripple first), but jumps higher.
+- **Rats** scurry fast along decks and holds. **Pirates** patrol with a
+  cutlass and lunge at you when you're on their deck within ~5 tiles.
+  **Parrots** and **gulls** are re-skinned flyers.
+
+### Boss: Captain Barnacle (5-4)
+A barnacle-crusted pirate captain on his own deck, walled in by the
+forecastle on the left and the stern cabin (with the exit door on top) on the
+right. It takes **6 stomps**, and stomps only land while he is **dazed**.
+He only gets dazed by charging into a wall. He rotates:
+1. **Charge:** raises his cutlass (flashing red), then charges at you along the
+   deck. Jump over him or stand on a beam (one near each wall) so he hits
+   the wall behind you. Then drop onto his head while the stars spin.
+2. **Shoot:** aims his blunderbuss, then lobs 3 cannonballs at you (5 when
+   enraged). Keep moving.
+3. **Barrels:** whistles, and barrels roll out at you along the deck (2, or 3
+   when enraged).
+
+At 2 HP he enrages: faster charge (340 → 420), shorter warnings
+(0.7 s → 0.48 s) and a shorter daze (2.3 s → 1.7 s). 5-4 is the last level:
+after it, the button on the completion screen goes back to the main menu.
+
 ### Cheat codes
 | Level | Code |
 |---|---|
@@ -307,6 +366,10 @@ and basks for less time (2.3 s → 1.6 s).
 | 4-2 | 3946 |
 | 4-3 | 7615 |
 | 4-4 | 2489 |
+| 5-1 | 6157 |
+| 5-2 | 4392 |
+| 5-3 | 8730 |
+| 5-4 | 1965 |
 
 ## Technical notes
 

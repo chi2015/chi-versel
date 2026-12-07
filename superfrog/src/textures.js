@@ -412,4 +412,6 @@ function generateAllTextures(scene) {
   generatePyramidTextures(scene);
   // Stage 4 (river) art lives in textures-river.js
   generateRiverTextures(scene);
+  // Stage 5 (pirate ships) art lives in textures-ship.js
+  generateShipTextures(scene);
 }

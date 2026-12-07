@@ -17,7 +17,8 @@ class MainScene extends Phaser.Scene {
     // only some levels create (otherwise a later level sees a destroyed group).
     ['crumblesGroup', 'dartsGroup', 'fishGroup', 'gatesGroup', 'liliesGroup', 'moversGroup', 'summonsGroup',
       'treasuresGroup', 'wormsGroup', 'cloudLayer', 'mountainLayer', 'duneLayer', 'mesaLayer', 'hazeLayer',
-      'pyramidBg', 'riverHills', 'riverTrees', 'boss', 'bossName', 'bossHint', 'lastSafe'].forEach((k) => { this[k] = null; });
+      'pyramidBg', 'riverHills', 'riverTrees', 'barrelsGroup', 'bouncersGroup', 'seaFar', 'farShips', 'pendingBounce',
+      'boss', 'bossName', 'bossHint', 'lastSafe'].forEach((k) => { this[k] = null; });
     // Same reason: listeners added below are removed when the level shuts down,
     // or they would pile up (and e.g. pay the boss bonus once per restart).
     this.levelListeners = [];
@@ -66,6 +67,11 @@ class MainScene extends Phaser.Scene {
     this.lilies = [];
     this.fishes = [];
     this.lastSafe = null;
+    // Stage 5 (ships)
+    this.barrelChutes = [];
+    this.bouncers = [];
+    this.liftRopes = [];
+    this.seaStrips = [];
     this.inSandSince = 0;
     this.spikesGroup = this.physics.add.staticGroup();
 
@@ -205,7 +211,7 @@ class MainScene extends Phaser.Scene {
     if (this.movers.length) {
       this.moversGroup = this.physics.add.group({ allowGravity: false, immovable: true });
       this.movers.forEach((m) => { this.moversGroup.add(m); m.initBody(); });
-      this.physics.add.collider(this.player, this.moversGroup, null, (p, m) => this.oneWayBodyProcess(p, m), this);
+      this.physics.add.collider(this.player, this.moversGroup, null, (p, m) => this.riderProcess(p, m), this);
     }
     if (this.lilies.length) {
       this.liliesGroup = this.physics.add.group({ allowGravity: false, immovable: true });
@@ -218,6 +224,21 @@ class MainScene extends Phaser.Scene {
       this.fishGroup = this.physics.add.group();
       this.fishes.forEach((f) => { this.fishGroup.add(f); f.initBody(); });
       this.physics.add.overlap(this.player, this.fishGroup, this.onEnemyOverlap, undefined, this);
+    }
+    // ---- Stage 5 colliders ----
+    if (this.barrelChutes.length || this.boss instanceof CaptainBarnacle) {
+      this.barrelsGroup = this.physics.add.group({ gravityY: PHYSICS.gravityDown });
+      this.physics.add.collider(this.barrelsGroup, this.solidLayer);
+      this.physics.add.collider(this.barrelsGroup, this.islandLayer, null, this.oneWayProcess, this);
+      this.physics.add.overlap(this.player, this.barrelsGroup, this.onEnemyOverlap, undefined, this);
+    }
+    if (this.bouncers.length) {
+      this.bouncersGroup = this.physics.add.group({ allowGravity: false, immovable: true });
+      this.bouncers.forEach((b) => { this.bouncersGroup.add(b); b.initBody(); });
+      // the launch itself is applied in update(), after Player.update, so a buffered jump can't cancel it
+      this.physics.add.collider(this.player, this.bouncersGroup, (p, b) => {
+        if (p.body.touching.down) this.pendingBounce = b;
+      }, (p, b) => this.oneWayBodyProcess(p, b), this);
     }
     if (this.gatesGroup) {
       this.physics.add.collider(this.player, this.gatesGroup);
@@ -330,6 +351,17 @@ class MainScene extends Phaser.Scene {
       this.riverTrees = this.add.tileSprite(0, vh - 260, vw, 160, 'treeline-tile').setOrigin(0, 0).setScrollFactor(0).setDepth(-60);
       return;
     }
+    if (this.theme === 'ship') {
+      const vw = this.scale.width, vh = this.scale.height;
+      this.add.image(0, 0, 'sky-sea').setOrigin(0, 0).setScrollFactor(0).setDepth(-100).setDisplaySize(vw, vh);
+      // horizon 300 px above the bottom of the screen (visible above the decks), sun setting on it
+      const hz = vh - 300;
+      this.add.image(worldW * 0.3, hz - 10, 'sun-sea').setScrollFactor(0.06, 0).setDepth(-90);
+      this.cloudLayer = this.add.tileSprite(0, 20, vw, 160, 'cloud-tile').setOrigin(0, 0).setScrollFactor(0).setDepth(-80).setAlpha(0.55);
+      this.farShips = this.add.tileSprite(0, hz - 108, vw, 110, 'far-ships-tile').setOrigin(0, 0).setScrollFactor(0).setDepth(-70);
+      this.seaFar = this.add.tileSprite(0, hz - 20, vw, 240, 'sea-far-tile').setOrigin(0, 0).setScrollFactor(0).setDepth(-72);
+      return;
+    }
     if (this.theme === 'pyramid') {
       // inside: a dim carved back wall that scrolls at half speed in both directions
       this.pyramidBg = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, 'pyr-bg')
@@ -379,7 +411,7 @@ class MainScene extends Phaser.Scene {
 
     const makeLayer = (data, depth) => {
       const map = this.make.tilemap({ data, tileWidth: T, tileHeight: T });
-      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river' }[this.theme] || 'tileset';
+      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river', ship: 'tileset-ship' }[this.theme] || 'tileset';
       const tileset = map.addTilesetImage('tiles', tilesetKey, T, T, 0, 0);
       const layer = map.createLayer(0, tileset, 0, 0).setDepth(depth);
       return layer;
@@ -401,6 +433,17 @@ class MainScene extends Phaser.Scene {
     return prevBottom <= body.body.top + 4;
   }
 
+  /**
+   * One-way check for moving platforms: compares speeds relative to the
+   * platform, so a frog carried up by a rising lift stays on it (a plain
+   * "moving up = pass through" test drops it), while a real jump still leaves.
+   */
+  riderProcess(player, m) {
+    if (player.body.velocity.y < m.body.velocity.y - 20) return false;
+    const prevBottom = player.body.bottom - player.body.deltaY();
+    return prevBottom <= m.body.top - m.body.deltaY() + 6;
+  }
+
   oneWayProcess(player, tile) {
     if (player.body.velocity.y < 0) return false;
     const prevBottom = player.body.bottom - player.body.deltaY();
@@ -414,13 +457,34 @@ class MainScene extends Phaser.Scene {
     });
     (level.entities.decor || []).forEach((d) => {
       if (this.theme === 'pyramid') spawnPyramidDecor(this, d.type, d.col, d.row);
+      else if (this.theme === 'ship') spawnShipDecor(this, d.type, d.col, d.row);
       else if (this.theme === 'river') spawnRiverDecor(this, d.type, d.col, d.row);
       else spawnDesertDecor(this, d.type, d.col * TILE_SIZE + 16, (d.row + 1) * TILE_SIZE, d.scale);
     });
   }
 
+  /** Stage 5: hold back walls, masts (pole, sails, crow's nest, flag). Static images only. */
+  spawnShipScenery(level) {
+    const T = TILE_SIZE, e = level.entities;
+    (e.backs || []).forEach((b) => {
+      this.add.tileSprite(b.c0 * T, b.r0 * T, (b.c1 - b.c0 + 1) * T, (b.r1 - b.r0 + 1) * T, 'hold-back').setOrigin(0, 0).setDepth(-14);
+    });
+    (e.masts || []).forEach((m) => {
+      const x = m.col * T + 16;
+      m.sails.forEach(([c0, c1, r0, r1]) => {
+        this.add.image(c0 * T + 4, r0 * T + 10, 'sail').setOrigin(0, 0).setDepth(-13)
+          .setDisplaySize((c1 - c0 + 1) * T - 8, (r1 - r0) * T - 12);
+      });
+      this.add.tileSprite(x - 7, m.top * T - 46, 14, (m.deck - m.top) * T + 46, 'mast-pole').setOrigin(0, 0).setDepth(-12);
+      this.add.image(x, m.top * T + 8, 'crows-nest').setOrigin(0.5, 0).setDepth(-1);
+      const flag = this.add.image(x + 7, m.top * T - 46, 'jolly-flag').setOrigin(0, 0).setDepth(-12);
+      this.tweens.add({ targets: flag, scaleX: { from: 1, to: 0.86 }, duration: 600 + (m.col % 5) * 60, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    });
+  }
+
   // ------------------------------------------------------------ entities
   spawnEntities(level) {
+    if (this.theme === 'ship') this.spawnShipScenery(level);
     const e = level.entities;
     e.coins.forEach((c) => this.coins.push(new Coin(this, c.col * TILE_SIZE + 16, c.row * TILE_SIZE + 16)));
     e.mushrooms.forEach((m) => this.mushrooms.push(new Mushroom(this, m.col * TILE_SIZE + 16, m.row * TILE_SIZE + 16)));
@@ -438,6 +502,8 @@ class MainScene extends Phaser.Scene {
       let crawler;
       if (c.kind === 'scorpion') crawler = new Scorpion(this, minX, c.row * TILE_SIZE + 16, minX, maxX);
       else if (c.kind === 'mummy') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX);
+      else if (c.kind === 'pirate') crawler = new Pirate(this, minX, c.row * TILE_SIZE + 12, minX, maxX);
+      else if (c.kind === 'rat') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, 'rat');
       else crawler = new Crawler(this, minX, c.row * TILE_SIZE + 16, minX, maxX, c.kind === 'scarab' || c.kind === 'crab' ? c.kind : undefined);
       if (c.speed) crawler.speed = c.speed;
       this.crawlers.push(crawler);
@@ -462,9 +528,11 @@ class MainScene extends Phaser.Scene {
 
     // ---- Stage 3: darts, crushers, levers + gates, fake walls ----
     const T = TILE_SIZE;
-    if ((e.darts || []).length) {
+    if ((e.darts || []).length || (e.cannons || []).length) {
       this.dartsGroup = this.physics.add.group({ allowGravity: false });
-      e.darts.forEach((d, i) => this.dartTraps.push(new DartTrap(this, d.col * T + 16, d.row * T + 16, d.dir, (i * 900) % 2600, this.dartsGroup)));
+      (e.darts || []).forEach((d, i) => this.dartTraps.push(new DartTrap(this, d.col * T + 16, d.row * T + 16, d.dir, (i * 900) % 2600, this.dartsGroup)));
+      // Stage 5 cannons fire through the same pool (cannonballs burst on walls like darts)
+      (e.cannons || []).forEach((c) => this.dartTraps.push(new Cannon(this, c.col * T + 16, c.row * T, c.dir, c.periodMs, c.phaseMs, this.dartsGroup)));
     }
     (e.crushers || []).forEach((c, i) => this.crushers.push(new Crusher(this, c.col * T, c.row * T, c.width, c.floorRow * T, (i * 700) % 2000)));
     (e.levers || []).forEach((lv) => {
@@ -479,16 +547,37 @@ class MainScene extends Phaser.Scene {
       });
     }
     // ---- Stage 4: water, moving platforms, lily pads, fish ----
+    if (this.theme === 'ship') {
+      // the open sea runs the whole width, in front of the hulls, so ships sit in it
+      // (drawn in 40-column strips); the water rects below are logic only
+      const y = level.waterRow * T, h = (level.rows - level.waterRow) * T;
+      for (let c = 0; c < level.cols; c += 40) {
+        const wd = Math.min(40, level.cols - c) * T;
+        this.seaStrips.push(this.add.tileSprite(c * T, y, wd, h, 'sea').setOrigin(0, 0).setDepth(3).setAlpha(0.94));
+        this.seaStrips.push(this.add.tileSprite(c * T, y - 5, wd, 10, 'sea-top').setOrigin(0, 0).setDepth(3));
+      }
+    }
     (e.water || []).forEach((w) => {
       const x = w.c0 * T, y = w.row * T, wd = (w.c1 - w.c0 + 1) * T, h = w.depth * T;
+      if (this.theme === 'ship') { this.waterRects.push({ x0: x, x1: x + wd, y0: y, body: null, top: null }); return; }
       const body = this.add.tileSprite(x, y, wd, h, 'water').setOrigin(0, 0).setDepth(3).setAlpha(0.88);
       const top = this.add.tileSprite(x, y - 5, wd, 10, 'water-top').setOrigin(0, 0).setDepth(3);
       this.waterRects.push({ x0: x, x1: x + wd, y0: y, body, top });
     });
-    (e.logs || []).forEach((l) => this.movers.push(new MovingPlatform(this, l.minCol * T, l.row * T, `log-${l.width}`,
+    // logs (Stage 5: rowboats) and rafts (Stage 5: cargo lifts on ropes)
+    (e.logs || []).forEach((l) => this.movers.push(new MovingPlatform(this, l.minCol * T, l.row * T + (l.yOff || 0), l.key || `log-${l.width}`,
       { mode: 'log', minX: l.minCol * T, maxX: l.maxCol * T, speed: l.speed })));
-    (e.rafts || []).forEach((l, i) => this.movers.push(new MovingPlatform(this, l.col * T, l.row * T, `raft-${l.width}`,
-      { mode: 'raft', amp: l.amp * T * 0.5, periodMs: l.periodMs, phase: i * 1.7 })));
+    (e.rafts || []).forEach((l, i) => {
+      const m = new MovingPlatform(this, l.col * T, l.row * T, l.key || `raft-${l.width}`,
+        { mode: 'raft', amp: l.amp * T * 0.5, periodMs: l.periodMs, phase: i * 1.7 });
+      this.movers.push(m);
+      if (l.rope) {
+        // ropes run from the lift up out of the top of the world; moved with it each frame
+        const a = this.add.tileSprite(m.x + 4, m.y + 2, 4, 20 * T, 'lift-rope').setOrigin(0.5, 1).setDepth(1);
+        const b = this.add.tileSprite(m.x + l.width * T - 4, m.y + 2, 4, 20 * T, 'lift-rope').setOrigin(0.5, 1).setDepth(1);
+        this.liftRopes.push({ m, a, b });
+      }
+    });
     (e.drifters || []).forEach((l) => {
       for (let k = 0; k < l.count; k++) {
         const span = (l.maxCol - l.minCol) * T;
@@ -497,7 +586,9 @@ class MainScene extends Phaser.Scene {
       }
     });
     (e.lilies || []).forEach((l) => this.lilies.push(new LilyPad(this, l.col * T + 16, level.waterRow * T - 3)));
-    (e.fish || []).forEach((f) => this.fishes.push(new Fish(this, f.col * T + 16, level.waterRow * T, f.rows, f.periodMs, f.phaseMs)));
+    (e.fish || []).forEach((f) => this.fishes.push(new Fish(this, f.col * T + 16, level.waterRow * T, f.rows, f.periodMs, f.phaseMs, f.skin)));
+    (e.chutes || []).forEach((c) => this.barrelChutes.push(new BarrelChute(this, c.col * T + 16, c.row * T, c.dir, c.periodMs, c.phaseMs, c.speed)));
+    (e.bouncers || []).forEach((b) => this.bouncers.push(new Bouncer(this, b.col * T, b.row * T)));
 
     (e.fakeWalls || []).forEach((f) => {
       this.fakeWalls.push(this.add.image(f.col * T + 16, f.row * T + 16, 'fake-wall').setDepth(4));
@@ -505,7 +596,7 @@ class MainScene extends Phaser.Scene {
 
     if (e.boss) {
       const b = e.boss;
-      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing }[b.type] || Boss;
+      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing, captain: CaptainBarnacle }[b.type] || Boss;
       this.boss = new BossClass(this, b.col * TILE_SIZE + 16, b.row * TILE_SIZE + 16,
         b.minCol * TILE_SIZE + 32, b.maxCol * TILE_SIZE, b.triggerCol * TILE_SIZE);
       if (b.spots) this.boss.setSpots(b.spots, b.topRow);
@@ -543,6 +634,7 @@ class MainScene extends Phaser.Scene {
     const p = this.player, pb = p.body;
     for (let i = 0; i < this.waterRects.length; i++) {
       const w = this.waterRects[i];
+      if (!w.body) continue;
       w.body.tilePositionX = time * 0.02;
       w.top.tilePositionX = -time * 0.03;
     }
@@ -560,6 +652,36 @@ class MainScene extends Phaser.Scene {
     for (let i = 0; i < this.waterRects.length; i++) {
       const w = this.waterRects[i];
       if (p.x > w.x0 && p.x < w.x1 && pb.bottom > w.y0 + 12) { this.splashDown(); break; }
+    }
+  }
+
+  // ------------------------------------------------------------ Stage 5: ships
+  /** A rolling barrel from the pool (chutes and Captain Barnacle). */
+  spawnBarrel(x, y, dir, speed, time) {
+    if (!this.barrelsGroup) return;
+    const list = this.barrelsGroup.getChildren();
+    let b = null;
+    for (let i = 0; i < list.length; i++) if (list[i].dead) { b = list[i]; break; }
+    if (!b) {
+      if (list.length >= 16) return;
+      b = new Barrel(this, x, y);
+      this.barrelsGroup.add(b);
+    }
+    b.launch(x, y, dir, speed, time);
+  }
+
+  updateShip(time, delta) {
+    for (let i = 0; i < this.seaStrips.length; i++) this.seaStrips[i].tilePositionX = (i % 2 ? -0.03 : 0.02) * time;
+    for (let i = 0; i < this.barrelChutes.length; i++) this.barrelChutes[i].update(time);
+    if (this.barrelsGroup) {
+      const bs = this.barrelsGroup.getChildren();
+      const seaY = this.level.waterRow * TILE_SIZE;
+      for (let i = 0; i < bs.length; i++) if (!bs[i].dead) bs[i].update(time, delta, seaY);
+    }
+    for (let i = 0; i < this.bouncers.length; i++) this.bouncers[i].update(time);
+    for (let i = 0; i < this.liftRopes.length; i++) {
+      const r = this.liftRopes[i];
+      r.a.y = r.m.y + 2; r.b.y = r.m.y + 2;
     }
   }
 
@@ -641,7 +763,7 @@ class MainScene extends Phaser.Scene {
     if (stomping) {
       enemy.stomp();
       player.setVelocityY(PHYSICS.jumpVelocity * 0.6);
-      this.addScore(500);
+      this.addScore(enemy.stompScore || 500);
     } else {
       player.hurt(enemy.x);
     }
@@ -703,6 +825,10 @@ class MainScene extends Phaser.Scene {
       this.riverHills.tilePositionX = this.cameras.main.scrollX * 0.2;
       this.riverTrees.tilePositionX = this.cameras.main.scrollX * 0.4;
     }
+    if (this.seaFar) {
+      this.seaFar.tilePositionX = this.cameras.main.scrollX * 0.08 + time * 0.004;
+      this.farShips.tilePositionX = this.cameras.main.scrollX * 0.04;
+    }
     if (this.pyramidBg) {
       this.pyramidBg.tilePositionX = this.cameras.main.scrollX * 0.5;
       this.pyramidBg.tilePositionY = this.cameras.main.scrollY * 0.5;
@@ -737,6 +863,17 @@ class MainScene extends Phaser.Scene {
 
     this.updateEnvironment(time, delta);
     this.player.update(input, time, delta, onLadder, this.env);
+    if (this.pendingBounce) {
+      // sail trampoline: overrides any jump this frame and cancels coyote time
+      const p = this.player;
+      if (p.alive) {
+        p.setVelocityY(SHIP.bounceVelocity);
+        p.lastGroundedTime = -9999;
+        p.jumpPressedTime = -9999;
+      }
+      this.pendingBounce.boing(time);
+      this.pendingBounce = null;
+    }
 
     this.crawlers = this.crawlers.filter((c) => c.active);
     this.flyers = this.flyers.filter((f) => f.active);
@@ -754,7 +891,8 @@ class MainScene extends Phaser.Scene {
     for (let i = 0; i < this.worms.length; i++) if (this.worms[i].active) this.worms[i].update(time);
     for (let i = 0; i < this.crumbles.length; i++) this.crumbles[i].update(time);
     this.updateTraps(time, delta);
-    if (this.theme === 'river') this.updateRiver(time);
+    if (this.theme === 'river' || this.theme === 'ship') this.updateRiver(time);
+    if (this.theme === 'ship') this.updateShip(time, delta);
 
     // safety net: falling out of the world counts as a hit-to-death
     if (this.player.y > this.worldH + 100) {

@@ -95,6 +95,18 @@ const SFX = {
   plop() {
     this._tone(500, 0.08, 'sine', 0.12, 0, 900);
   },
+  // ---- Stage 5 ----
+  boom() {
+    this._tone(120, 0.3, 'sawtooth', 0.2, 0, 40);
+    this._tone(70, 0.25, 'square', 0.12, 0.02, 35);
+  },
+  boing() {
+    this._tone(180, 0.22, 'triangle', 0.18, 0, 720);
+  },
+  whistle() {
+    this._tone(1400, 0.12, 'sine', 0.12, 0, 1900);
+    this._tone(1900, 0.18, 'sine', 0.12, 0.14, 1300);
+  },
   // ---- Stage 3 ----
   treasure() {
     this._tone(1046, 0.08, 'square', 0.12, 0);

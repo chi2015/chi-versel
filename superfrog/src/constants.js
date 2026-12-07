@@ -198,6 +198,51 @@ const COLORS = {
   crocBelly: 0xd8d098,
   crocEye: 0xffe066,
 
+  // ---- Stage 5: pirate ships (sunset sky, deep sea, tarred wood, canvas, brass)
+  shipSkyTop: 0x5a72d8,
+  shipSkyMid: 0xc88ac8,
+  shipSkyBottom: 0xffc890,
+  sea: 0x1f6fa8,
+  seaDark: 0x124a78,
+  seaLight: 0x6ac0e8,
+  seaFoam: 0xf0fbff,
+  seaFar: 0x3a7ab8,
+  deck: 0xc4904e,
+  deckLight: 0xe0b276,
+  deckDark: 0x8a5a2a,
+  deckGap: 0x5a3a1a,
+  hull: 0x7a4422,
+  hullDark: 0x4e260e,
+  hullLight: 0x9a5a30,
+  hullTrim: 0xd8b050,
+  holdBack: 0x3a2412,
+  holdBackDark: 0x24160a,
+  sailCloth: 0xf4ecd8,
+  sailShade: 0xd4c4a4,
+  iron: 0x3a3e46,
+  ironLight: 0x707884,
+  pirateCoat: 0xb02a2a,
+  pirateCoatDark: 0x6e1414,
+  pirateSkin: 0xe8b48a,
+  pirateShirt: 0xf0ece0,
+  beard: 0x3a2a1a,
+  rat: 0x8a7a6a,
+  ratDark: 0x5a4a3e,
+  ratPink: 0xf0a0a8,
+  parrot: 0x2ac04a,
+  parrotRed: 0xe0302a,
+  parrotBlue: 0x2a6ae0,
+  parrotYellow: 0xffd23a,
+  gull: 0xf6f6f6,
+  gullGrey: 0x9aa4ae,
+  shark: 0x7a8a9a,
+  sharkDark: 0x4a5a6a,
+  sharkBelly: 0xe8eef2,
+  captainCoat: 0x2a3a8a,
+  captainCoatDark: 0x18204e,
+  pearl: 0xf4f0ff,
+  pearlShade: 0xc0b8e0,
+
   sbossShell: 0xb8442a,
   sbossDark: 0x6a2012,
   sbossBelly: 0xf2c07a,
@@ -205,12 +250,23 @@ const COLORS = {
   stinger: 0x3a1a0a,
 };
 
-// Pyramid treasures: optional bonus pickups (fruit is worth 50, a coin 100)
+// Treasures: optional bonus pickups (fruit is worth 50, a coin 100).
+// Gems + crowns in the pyramid; pirate ships also have pearls and chests.
 const TREASURES = {
   emerald: { score: 1000, name: 'EMERALD' },
+  pearl: { score: 1200, name: 'PEARL' },
   ruby: { score: 1500, name: 'RUBY' },
   sapphire: { score: 2000, name: 'SAPPHIRE' },
+  chest: { score: 3000, name: 'TREASURE CHEST' },
   crown: { score: 5000, name: 'GOLD CROWN' },
+};
+
+// Stage 5 mechanics tuning
+const SHIP = {
+  bounceVelocity: -780,     // sail trampolines: ~5 rows high, ~9 if jump is held
+  cannonballSpeed: 230,     // px/s (darts are 320)
+  cannonWarnMs: 700,        // fuse sparks before each shot
+  barrelSpeed: 120,         // px/s (run speed is 165)
 };
 
 // Stage 2 mechanics tuning (player physics above stay untouched)

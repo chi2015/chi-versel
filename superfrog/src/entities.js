@@ -1279,9 +1279,10 @@ class LilyPad extends Phaser.Physics.Arcade.Image {
 // Waits under the water; a ripple shows for 0.6 s, then it leaps straight up
 // `rows` tiles and falls back in. Stompable on the way down; hurts otherwise.
 class Fish extends Phaser.Physics.Arcade.Sprite {
-  constructor(scene, x, waterY, rows, periodMs, phaseMs) {
-    super(scene, x, waterY + 20, 'fish-1');
+  constructor(scene, x, waterY, rows, periodMs, phaseMs, skin) {
+    super(scene, x, waterY + 20, `${skin || 'fish'}-1`);
     this.scene = scene;
+    this.tex1 = `${skin || 'fish'}-1`; this.tex2 = `${skin || 'fish'}-2`;  // 'shark' at sea
     scene.add.existing(this);
     scene.physics.add.existing(this);
     this.setDepth(2);
@@ -1315,7 +1316,7 @@ class Fish extends Phaser.Physics.Arcade.Sprite {
         this.setVelocityY(-Math.sqrt(2 * PHYSICS.gravityDown * this.rows * TILE_SIZE));
       }
     } else if (this.mode === 'jump') {
-      this.setTexture(Math.floor(time / 100) % 2 ? 'fish-1' : 'fish-2');
+      this.setTexture(Math.floor(time / 100) % 2 ? this.tex1 : this.tex2);
       this.setFlipY(this.body.velocity.y > 0);
       if (this.body.velocity.y > 0 && this.y > this.waterY + 16) {
         this.mode = 'wait';
@@ -1628,6 +1629,461 @@ class CrocKing extends Phaser.Physics.Arcade.Sprite {
   }
 }
 
+// ============================================================================
+// Stage 5 (pirate ships) entities
+// ============================================================================
+
+// ---------------------------------------------------------------- Deckhand pirate
+// Patrols its stretch of deck; when the frog is on the same deck within ~5
+// tiles it turns and lunges at it with its cutlass (faster than a mummy).
+class Pirate extends Crawler {
+  constructor(scene, x, y, minX, maxX) {
+    super(scene, x, y, minX, maxX, 'pirate');
+    this.setSize(18, 30).setOffset(7, 10);
+    this.speed = 40;
+  }
+
+  update(time) {
+    if (this.dead) return;
+    const p = this.scene.player;
+    const dx = p.x - this.x;
+    const near = p.alive && Math.abs(dx) < TILE_SIZE * 5 && Math.abs(p.y - this.y) < TILE_SIZE;
+    if (near) this.dir = dx < 0 ? -1 : 1;
+    if (this.x <= this.minX) this.dir = 1;
+    if (this.x >= this.maxX) this.dir = -1;
+    if (this.body.blocked.right) this.dir = -1;
+    if (this.body.blocked.left) this.dir = 1;
+    this.setVelocityX((near ? 90 : this.speed) * this.dir);
+    this.setFlipX(this.dir < 0);
+    if (near) this.setTexture(Math.floor(time / 200) % 2 ? 'pirate-lunge' : 'pirate-2');
+    else this.setTexture(Math.floor(time / 260) % 2 === 0 ? 'pirate-1' : 'pirate-2');
+  }
+}
+
+// ---------------------------------------------------------------- Cannon
+// Sits on a deck and fires a cannonball straight ahead every periodMs; its
+// fuse sparks for the last 0.7 s before each shot (telegraph). Balls fly level
+// at knee-to-head height (jump them) and burst on the first wall they hit.
+// Balls come from the scene's dart pool, so they share its wall/expiry handling.
+class Cannon {
+  constructor(scene, x, groundY, dir, periodMs, phaseMs, balls) {
+    this.scene = scene;
+    this.x = x; this.dir = dir;
+    this.y = groundY - 17;   // muzzle height
+    this.period = periodMs;
+    this.phaseMs = phaseMs;
+    this.balls = balls;
+    this.lastT = -1;
+    this.img = scene.add.image(x, groundY, 'cannon').setOrigin(0.5, 1).setDepth(1).setFlipX(dir < 0);
+    this.spark = scene.add.image(x - dir * 18, groundY - 27, 'fuse-spark').setDepth(2).setVisible(false);
+  }
+
+  update(time) {
+    const t = (time + this.phaseMs) % this.period;
+    const warn = t > this.period - SHIP.cannonWarnMs;
+    this.spark.setVisible(warn).setScale(warn && Math.floor(t / 70) % 2 ? 1.3 : 0.9);
+    if (this.lastT >= 0 && t < this.lastT) this.fire(time);
+    this.lastT = t;
+  }
+
+  fire(time) {
+    const x = this.x + this.dir * 26, y = this.y;
+    const b = this.balls.get(x, y, 'cannonball');
+    if (!b) return;
+    b.setTexture('cannonball').setActive(true).setVisible(true).setFlipX(false);
+    b.body.enable = true;
+    b.body.setAllowGravity(false);
+    b.body.setCircle(7, 1, 1);
+    b.body.reset(x, y);
+    b.setVelocity(this.dir * SHIP.cannonballSpeed, 0);
+    b.expireAt = time + (this.range || 3500);   // ~25 tiles, so shots don't cross half the level
+    this.scene.tweens.add({ targets: this.img, x: this.x - this.dir * 5, duration: 70, yoyo: true });
+    const v = this.scene.cameras.main.worldView;
+    if (this.x > v.x - 64 && this.x < v.right + 64 && this.y > v.y - 64 && this.y < v.bottom + 64) {
+      SFX.boom();
+      const puff = this.scene.add.image(x + this.dir * 6, y, 'smoke').setDepth(4);
+      this.scene.tweens.add({ targets: puff, scale: 1.8, alpha: 0, y: y - 16, duration: 500, onComplete: () => puff.destroy() });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Rolling barrel
+// Rolls along decks and gangplanks, drops off edges, splashes into the sea and
+// smashes against walls. Stompable (it bursts). Pooled by MainScene.spawnBarrel.
+class Barrel extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y) {
+    super(scene, x, y, 'barrel-roll');
+    this.scene = scene;
+    scene.add.existing(this);
+    this.setDepth(3);
+    this.dead = true;
+    this.stompScore = 100;   // endless supply, so worth less than a real enemy
+    this.dir = 1; this.speed = SHIP.barrelSpeed;
+    this.expireAt = 0;
+  }
+
+  /** (Re)launch from the pool. Call once it is in the barrels group. */
+  launch(x, y, dir, speed, time) {
+    this.dead = false;
+    this.dir = dir; this.speed = speed;
+    this.setActive(true).setVisible(true).setAlpha(1).setScale(1).setAngle(0);
+    this.body.enable = true;
+    this.body.setCircle(12, 1, 1);
+    this.body.setAllowGravity(true);
+    this.body.setGravityY(PHYSICS.gravityDown);
+    this.body.reset(x, y);
+    this.setVelocity(dir * speed, 0);
+    this.expireAt = time + 25000;
+  }
+
+  retire() {
+    this.dead = true;
+    this.setActive(false).setVisible(false);
+    this.body.enable = false;
+    this.setVelocity(0, 0);
+  }
+
+  update(time, delta, seaY) {
+    if (this.dead) return;
+    const b = this.body;
+    if ((this.dir > 0 && b.blocked.right) || (this.dir < 0 && b.blocked.left)) { this.smash(); return; }
+    this.setVelocityX(this.dir * this.speed);
+    this.angle += this.dir * this.speed * delta * 0.0044; // rolls without slipping (r = 13 px)
+    if (this.y > seaY) {
+      const v = this.scene.cameras.main.worldView;
+      if (this.x > v.x && this.x < v.right) { SFX.plop(); this.scene.spawnSplash(this.x); }
+      this.retire();
+    } else if (time > this.expireAt) this.retire();
+  }
+
+  smash() {
+    if (this.dead) return;
+    this.dead = true;
+    this.body.enable = false;
+    const v = this.scene.cameras.main.worldView;
+    if (this.x > v.x - 32 && this.x < v.right + 32) {
+      SFX.crumble();
+      const bits = this.scene.add.image(this.x, this.y, 'splinters').setDepth(4);
+      this.scene.tweens.add({ targets: bits, y: this.y - 14, alpha: 0, duration: 380, onComplete: () => bits.destroy() });
+    }
+    this.retire();
+  }
+
+  stomp() { SFX.stomp(); this.smash(); }
+}
+
+// ---------------------------------------------------------------- Barrel chute
+// A stack of barrels on a deck that rolls one out every periodMs (only while
+// it is near the camera, so the pool stays small).
+class BarrelChute {
+  constructor(scene, x, groundY, dir, periodMs, phaseMs, speed) {
+    this.scene = scene;
+    this.x = x; this.groundY = groundY; this.dir = dir;
+    this.period = periodMs; this.phaseMs = phaseMs; this.speed = speed || SHIP.barrelSpeed;
+    this.lastT = -1;
+    scene.add.image(x, groundY, 'barrel-chute').setOrigin(0.5, 1).setDepth(-1).setFlipX(dir < 0);
+  }
+
+  update(time) {
+    const t = (time + this.phaseMs) % this.period;
+    if (this.lastT >= 0 && t < this.lastT) {
+      const v = this.scene.cameras.main.worldView;
+      if (this.x > v.x - 700 && this.x < v.right + 700) this.scene.spawnBarrel(this.x + this.dir * 22, this.groundY - 14, this.dir, this.speed, time);
+    }
+    this.lastT = t;
+  }
+}
+
+// ---------------------------------------------------------------- Sail trampoline
+// Taut canvas between two posts (2 tiles wide). Landing on it launches the
+// frog ~5 rows up (~9 if jump is held). Walking into it from the side does nothing.
+class Bouncer extends Phaser.Physics.Arcade.Image {
+  constructor(scene, x, groundY) {
+    super(scene, x, groundY - 24, 'bouncer');
+    this.scene = scene;
+    scene.add.existing(this);
+    this.setOrigin(0, 0).setDepth(1);
+    this.restoreAt = 0;
+  }
+
+  initBody() {
+    this.body.setAllowGravity(false);
+    this.body.setImmovable(true);
+    this.body.moves = false;
+    this.body.setSize(52, 10).setOffset(6, 4);
+    this.body.checkCollision.down = false;
+    this.body.checkCollision.left = false;
+    this.body.checkCollision.right = false;
+  }
+
+  boing(time) {
+    this.setTexture('bouncer-squash');
+    this.restoreAt = time + 150;
+    SFX.boing();
+  }
+
+  update(time) {
+    if (this.restoreAt && time > this.restoreAt) { this.setTexture('bouncer'); this.restoreAt = 0; }
+  }
+}
+
+// ---------------------------------------------------------------- Boss: Captain Barnacle
+// Stage 5 boss, 6 stomps. Stomps only land while he is dazed, and he only gets
+// dazed by charging into a wall. Rotates:
+//   charge:  raises his cutlass (flashes red), then charges along the deck at
+//            the frog; jump over him or onto a beam so he hits the wall
+//   shoot:   aims his blunderbuss, then lobs 3 cannonballs (5 when enraged)
+//   barrels: whistles, and barrels roll out at the frog (2, or 3 when enraged)
+// At 2 HP he enrages: faster, shorter warnings, shorter daze.
+class CaptainBarnacle extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'captain-1');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setSize(40, 62).setOffset(16, 18);
+    this.body.setGravityY(PHYSICS.gravityDown);
+    this.setCollideWorldBounds(true);
+    this.setDepth(5);
+    this.minX = minX; this.maxX = maxX; this.triggerX = triggerX;
+    this.maxHealth = 6;
+    this.health = 6;
+    this.dir = -1;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.groundY = null;
+    this.shotsLeft = 0;
+    this.nextShotAt = 0;
+    this.dizzy = scene.add.image(x, y, 'dizzy').setDepth(6).setVisible(false);
+    this.projectiles = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 6; i++) {
+      const o = this.projectiles.create(-200, -200, 'boss-shot');
+      o.body.setCircle(7, 2, 2);
+      o.expireAt = 0;
+      this.retireProjectile(o);
+    }
+  }
+
+  get walkSpeed() { return [0, 150, 130, 110, 95, 85, 75][this.health]; }
+  get pauseMs() { return [0, 800, 1000, 1300, 1500, 1700, 1900][this.health]; }
+  get windupMs() { return this.enraged ? 480 : 700; }
+  get stunMs() { return this.enraged ? 1700 : 2300; }
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return this.mode === 'stunned' && !this.isInvulnerable(time); }
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+  face(px) { if (Math.abs(px - this.x) > 4) this.dir = px < this.x ? -1 : 1; }
+
+  retireProjectile(o) {
+    o.setActive(false).setVisible(false);
+    o.body.enable = false;
+    o.setVelocity(0, 0);
+  }
+
+  update(time, player) {
+    if (this.dead) return;
+    const grounded = this.body.enable && this.body.blocked.down;
+    if (grounded) this.groundY = this.body.bottom;
+    const shots = this.projectiles.getChildren();
+    for (let i = 0; i < shots.length; i++) {
+      const o = shots[i];
+      if (o.active && (time > o.expireAt || (this.groundY && o.y > this.groundY - 6))) this.retireProjectile(o);
+    }
+
+    switch (this.mode) {
+      case 'sleep':
+        this.setVelocityX(0);
+        this.setTexture(Math.floor(time / 500) % 2 === 0 ? 'captain-1' : 'captain-2');
+        if (player.x > this.triggerX) {
+          SFX.roar();
+          this.scene.cameras.main.shake(300, 0.008);
+          this.setMode('walk', 1500, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'walk': {
+        this.face(player.x);
+        const close = Math.abs(player.x - this.x) < 12;
+        let vx = close ? 0 : this.walkSpeed * this.dir;
+        if ((vx < 0 && this.x <= this.minX) || (vx > 0 && this.x >= this.maxX)) vx = 0;
+        this.setVelocityX(vx);
+        this.setTexture(vx !== 0 && Math.floor(time / 150) % 2 === 0 ? 'captain-2' : 'captain-1');
+        if (time >= this.modeUntil && grounded) this.startAttack(time, player);
+        break;
+      }
+      case 'chargeWind':
+        this.setVelocityX(0);
+        this.setTexture('captain-wind');
+        if (time >= this.modeUntil) this.setMode('charge', 5000, time);
+        break;
+      case 'charge': {
+        this.setVelocityX(this.dir * (this.enraged ? 420 : 340));
+        this.setTexture(Math.floor(time / 80) % 2 === 0 ? 'captain-wind' : 'captain-2');
+        const atWall = (this.dir < 0 && (this.x <= this.minX || this.body.blocked.left))
+          || (this.dir > 0 && (this.x >= this.maxX || this.body.blocked.right));
+        if (atWall) {
+          // crashes into the wall: dazed (the only time stomps land)
+          this.setVelocityX(0);
+          this.scene.cameras.main.shake(220, 0.01);
+          SFX.crush();
+          this.setMode('stunned', this.stunMs, time);
+        } else if (time >= this.modeUntil) {
+          this.setMode('walk', this.pauseMs, time);
+        }
+        break;
+      }
+      case 'stunned':
+        this.setVelocityX(0);
+        this.setTexture('captain-stun');
+        if (time >= this.modeUntil) { this.face(player.x); this.setMode('walk', this.pauseMs, time); }
+        break;
+      case 'aimWind':
+        this.setVelocityX(0);
+        this.face(player.x);
+        this.setTexture('captain-aim');
+        if (time >= this.modeUntil) {
+          this.mode = 'shoot';
+          this.shotsLeft = this.enraged ? 5 : 3;
+          this.nextShotAt = time;
+        }
+        break;
+      case 'shoot':
+        this.setVelocityX(0);
+        this.face(player.x);
+        if (this.shotsLeft > 0 && time >= this.nextShotAt) {
+          this.fireShot(time, player);
+          this.shotsLeft -= 1;
+          this.nextShotAt = time + 300;
+        }
+        if (this.shotsLeft === 0 && time >= this.nextShotAt) this.setMode('walk', this.pauseMs, time);
+        break;
+      case 'whistle':
+        this.setVelocityX(0);
+        this.face(player.x);
+        this.setTexture(Math.floor(time / 120) % 2 ? 'captain-1' : 'captain-2');
+        if (time >= this.modeUntil) {
+          this.mode = 'barrels';
+          this.shotsLeft = this.enraged ? 3 : 2;
+          this.nextShotAt = time;
+        }
+        break;
+      case 'barrels':
+        this.setVelocityX(0);
+        if (this.shotsLeft > 0 && time >= this.nextShotAt && this.groundY) {
+          this.scene.spawnBarrel(this.x + this.dir * 34, this.groundY - 14, this.dir, this.enraged ? 175 : 145, time);
+          this.shotsLeft -= 1;
+          this.nextShotAt = time + 520;
+        }
+        if (this.shotsLeft === 0) this.setMode('walk', this.pauseMs, time);
+        break;
+      default:
+        break;
+    }
+
+    this.dizzy.setVisible(this.mode === 'stunned');
+    if (this.mode === 'stunned') this.dizzy.setPosition(this.x + Math.sin(time / 120) * 6, this.body.top - 8);
+    this.setFlipX(this.dir < 0);
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if (this.mode === 'chargeWind' || this.mode === 'aimWind') {
+      if (Math.floor(time / 90) % 2) this.setTint(0xff7050); else this.clearTint();
+    } else if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a);
+    else this.clearTint();
+    this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  startAttack(time, player) {
+    const kind = ['charge', 'shoot', 'charge', 'barrels'][this.attackIndex % 4];
+    this.attackIndex += 1;
+    this.face(player.x);
+    this.setVelocityX(0);
+    if (kind === 'charge') {
+      SFX.roar();
+      this.setMode('chargeWind', this.windupMs, time);
+    } else if (kind === 'shoot') {
+      SFX.cast();
+      this.setMode('aimWind', this.windupMs, time);
+    } else {
+      SFX.whistle();
+      this.setMode('whistle', 500, time);
+    }
+  }
+
+  fireShot(time, player) {
+    const o = this.projectiles.getFirst(false);
+    if (!o) return;
+    const g = 900, t = 0.85 + (this.shotsLeft % 2) * 0.15;
+    const sx = this.x + this.dir * 40, sy = this.y - 8;
+    const spread = (this.shotsLeft - 1 - ((this.enraged ? 5 : 3) - 1) / 2) * 30;
+    const tx = player.x + spread;
+    o.setActive(true).setVisible(true);
+    o.body.enable = true;
+    o.body.setAllowGravity(true);
+    o.body.setGravityY(g);
+    o.body.reset(sx, sy);
+    o.setVelocity((tx - sx) / t, (player.y - sy) / t - 0.5 * g * t);
+    o.expireAt = time + 3000;
+    SFX.boom();
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    // shakes it off, hops away from the wall and goes back to walking
+    this.setVelocityY(-360);
+    this.dir = this.x < (this.minX + this.maxX) / 2 ? 1 : -1;
+    this.setMode('walk', 900, time);
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.dizzy.destroy();
+    this.projectiles.getChildren().forEach((o) => this.retireProjectile(o));
+    this.clearTint();
+    this.setAlpha(1).setTexture('captain-stun');
+    SFX.gameover();
+    this.scene.tweens.add({
+      targets: this, scaleY: 0.2, scaleX: 1.3, y: this.y + 26, alpha: 0, angle: 8,
+      duration: 900, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- ship decor helper (cell coords)
+function spawnShipDecor(scene, type, col, row) {
+  const x = col * TILE_SIZE + 16, y = (row + 1) * TILE_SIZE;
+  if (type === 'lantern') {
+    // hangs from the beam above: glow + a gentle swing
+    scene.add.image(x, row * TILE_SIZE + 16, 'prop-glow').setDepth(-3).setBlendMode(Phaser.BlendModes.ADD);
+    const img = scene.add.image(x, row * TILE_SIZE + 4, 'prop-lantern').setOrigin(0.5, 0).setDepth(-2);
+    scene.tweens.add({ targets: img, angle: { from: -6, to: 6 }, duration: 1300 + ((col * 37) % 400), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    return img;
+  }
+  return scene.add.image(x, y, `prop-${type}`).setOrigin(0.5, 1).setDepth(-2);
+}
+
 // ---------------------------------------------------------------- river decor helper (cell coords)
 function spawnRiverDecor(scene, type, col, row) {
   const x = col * TILE_SIZE + 16, y = (row + 1) * TILE_SIZE;
@@ -1703,11 +2159,11 @@ class Coin extends Phaser.Physics.Arcade.Sprite {
 // ---------------------------------------------------------------- Fruit
 const FRUIT_TYPES = ['apple', 'banana', 'cherry'];
 
-// ---------------------------------------------------------------- Treasure (pyramid gems + crowns)
+// ---------------------------------------------------------------- Treasure (gems, crowns, pearls, chests)
 // Optional high-value pickup: bobs, glints now and then, and pops up its score.
 class Treasure extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y, type) {
-    super(scene, x, y, type === 'crown' ? 'crown-treasure' : `gem-${type}`);
+    super(scene, x, y, { crown: 'crown-treasure', chest: 'chest-treasure', pearl: 'pearl-treasure' }[type] || `gem-${type}`);
     this.scene = scene;
     this.type = type;
     scene.add.existing(this);
