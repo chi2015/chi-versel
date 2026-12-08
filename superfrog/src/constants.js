@@ -243,6 +243,32 @@ const COLORS = {
   pearl: 0xf4f0ff,
   pearlShade: 0xc0b8e0,
 
+  // ---- Stage 6: ice cave (glacier blues, snow, glowing crystals)
+  snow: 0xf8fcff,
+  snowShade: 0xc8daf0,
+  iceLight: 0xdff6ff,
+  ice: 0x9fd8f0,
+  iceMid: 0x6ab8e0,
+  iceDark: 0x3a7ab0,
+  iceDeep: 0x1e3f6a,
+  caveBg: 0x14243c,
+  caveBgLight: 0x1f3a5c,
+  caveBgDark: 0x0c1628,
+  crystal: 0x7af0ff,
+  crystalPink: 0xd8a0ff,
+  penguin: 0x1e2430,
+  penguinBelly: 0xf4f8fc,
+  penguinBeak: 0xff9a2a,
+  golem: 0xe6f0fa,
+  golemShade: 0xa8bcd4,
+  golemEye: 0x2ad0ff,
+  iceBat: 0x4a6a9a,
+  iceBatDark: 0x2a3e64,
+  yetiFur: 0xeef4fa,
+  yetiFurShade: 0xb4c6dc,
+  yetiFace: 0x6a8ab0,
+  yetiFaceDark: 0x3e5a80,
+
   sbossShell: 0xb8442a,
   sbossDark: 0x6a2012,
   sbossBelly: 0xf2c07a,
@@ -278,6 +304,13 @@ const DESERT = {
   gustDriftMax: 60,         // px/s an idle frog is drifted by a gust (run speed is 165)
   crumbleDelayMs: 500,      // shake time before a crumbling block falls
   crumbleRespawnMs: 3500,
+};
+
+// Stage 6: slippery ice floors (only while standing on one; player physics elsewhere unchanged)
+const ICE = {
+  drag: 260,         // px/s² (normal floors: 900) — you slide ~2 tiles after letting go
+  accelMul: 0.4,     // run acceleration on ice (turning around takes a while)
+  speedMul: 1.15,    // a little faster top speed while sliding
 };
 
 // Physics tuning — floaty Superfrog-style arc

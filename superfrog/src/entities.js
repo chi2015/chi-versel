@@ -2,6 +2,15 @@
 // entities.js — Player controller + enemy/collectible/prop classes.
 // ============================================================================
 
+/**
+ * Texture key for the current level's theme: "<key>-<theme>" if that texture
+ * exists (e.g. 'crusher-ice' in the ice cave), otherwise the shared key.
+ */
+function themeTex(scene, key) {
+  const k = `${key}-${scene.theme}`;
+  return scene.textures.exists(k) ? k : key;
+}
+
 // ---------------------------------------------------------------- Player
 class Player extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y) {
@@ -60,6 +69,7 @@ class Player extends Phaser.Physics.Arcade.Sprite {
 
     // Stage 2 environment: quicksand (slow, weak hops, sinking) and gusts (sideways push).
     const sand = !!(env && env.quicksand);
+    const ice = !!(env && env.ice);   // Stage 6: standing on a slippery ice floor
     const windX = env ? env.windX : 0;
     const left = input.left, right = input.right, jumpDown = input.jump, jumpJustDown = input.jumpJustDown;
     const speedMul = this.isBoosted ? 1.6 : 1;
@@ -82,11 +92,14 @@ class Player extends Phaser.Physics.Arcade.Sprite {
       if (this.isClimbing) { this.isClimbing = false; this.body.setAllowGravity(true); }
 
       // ---- horizontal movement ----
+      // on ice: little grip (slow to speed up / turn) and almost no drag (you keep sliding)
+      const accel = ice ? PHYSICS.runAccel * ICE.accelMul : PHYSICS.runAccel;
+      this.setDragX(ice ? ICE.drag : PHYSICS.runDrag);
       if (left && !right) {
-        this.setAccelerationX(-PHYSICS.runAccel + windX);
+        this.setAccelerationX(-accel + windX);
         this.facing = -1;
       } else if (right && !left) {
-        this.setAccelerationX(PHYSICS.runAccel + windX);
+        this.setAccelerationX(accel + windX);
         this.facing = 1;
       } else {
         // no input: a gust drifts you, but only up to a slow drift speed
@@ -94,7 +107,7 @@ class Player extends Phaser.Physics.Arcade.Sprite {
           && Math.abs(this.body.velocity.x) >= DESERT.gustDriftMax;
         this.setAccelerationX(drifting ? 0 : windX);
       }
-      const maxSpd = sand ? PHYSICS.runSpeed * DESERT.quicksandSpeedMul : PHYSICS.runSpeed * speedMul;
+      const maxSpd = sand ? PHYSICS.runSpeed * DESERT.quicksandSpeedMul : PHYSICS.runSpeed * speedMul * (ice ? ICE.speedMul : 1);
       this.setMaxVelocity(maxSpd, 900);
 
       // ---- jump (coyote time + variable gravity for floaty arc) ----
@@ -449,9 +462,10 @@ class SandWorm extends Phaser.Physics.Arcade.Sprite {
 // then it falls away; it reappears in place a few seconds later.
 class CrumbleBlock extends Phaser.Physics.Arcade.Image {
   constructor(scene, x, y) {
-    super(scene, x, y, 'crumble');
+    super(scene, x, y, themeTex(scene, 'crumble'));
     this.scene = scene;
     scene.add.existing(this);
+    this.texIdle = themeTex(scene, 'crumble'); this.texCrack = themeTex(scene, 'crumble-crack');  // thin ice in the cave
     this.homeX = x; this.homeY = y;
     this.mode = 'idle';
     this.modeUntil = 0;
@@ -471,7 +485,7 @@ class CrumbleBlock extends Phaser.Physics.Arcade.Image {
     if (this.mode !== 'idle') return;
     this.mode = 'shaking';
     this.modeUntil = time + DESERT.crumbleDelayMs;
-    this.setTexture('crumble-crack');
+    this.setTexture(this.texCrack);
   }
 
   update(time) {
@@ -493,7 +507,7 @@ class CrumbleBlock extends Phaser.Physics.Arcade.Image {
       this.body.setVelocity(0, 0);
       this.setPosition(this.homeX, this.homeY);
       this.body.reset(this.homeX, this.homeY);
-      this.setTexture('crumble');
+      this.setTexture(this.texIdle);
       this.mode = 'idle';
       this.scene.tweens.add({ targets: this, alpha: { from: 0, to: 1 }, duration: 300 });
     }
@@ -818,10 +832,11 @@ class Sandstinger extends Phaser.Physics.Arcade.Sprite {
 // Shambles slowly; when the frog is on its floor within ~5 tiles it turns and
 // lurches toward it at double speed (still within its patrol bounds).
 class Mummy extends Crawler {
-  constructor(scene, x, y, minX, maxX) {
-    super(scene, x, y, minX, maxX, 'mummy');
+  constructor(scene, x, y, minX, maxX, skin) {
+    super(scene, x, y, minX, maxX, skin || 'mummy');   // 'golem' = Stage 6 snow golem
     this.setSize(16, 28).setOffset(6, 6);
     this.speed = 32;
+    this.tex1 = `${this.skin}-1`; this.tex2 = `${this.skin}-2`;
   }
 
   update(time) {
@@ -836,7 +851,7 @@ class Mummy extends Crawler {
     if (this.body.blocked.left) this.dir = 1;
     this.setVelocityX((near ? 68 : this.speed) * this.dir);
     this.setFlipX(this.dir < 0);
-    this.setTexture(Math.floor(time / (near ? 160 : 300)) % 2 === 0 ? 'mummy-1' : 'mummy-2');
+    this.setTexture(Math.floor(time / (near ? 160 : 300)) % 2 === 0 ? this.tex1 : this.tex2);
   }
 }
 
@@ -851,7 +866,8 @@ class DartTrap {
     this.phaseMs = phaseMs;
     this.darts = darts;
     this.lastT = -1;
-    this.face = scene.add.image(x, y, 'dart-trap').setDepth(1).setFlipX(dir < 0);
+    this.face = scene.add.image(x, y, themeTex(scene, 'dart-trap')).setDepth(1).setFlipX(dir < 0);
+    this.dartKey = themeTex(scene, 'dart');   // ice shards from frost vents in the cave
     this.glow = scene.add.image(x + dir * 10, y + 2, 'trap-glow').setDepth(2).setVisible(false);
   }
 
@@ -863,9 +879,9 @@ class DartTrap {
   }
 
   fire(time) {
-    const d = this.darts.get(this.x + this.dir * 28, this.y + 4, 'dart');
+    const d = this.darts.get(this.x + this.dir * 28, this.y + 4, this.dartKey);
     if (!d) return;
-    d.setActive(true).setVisible(true).setFlipX(this.dir < 0);
+    d.setTexture(this.dartKey).setActive(true).setVisible(true).setFlipX(this.dir < 0);
     d.body.enable = true;
     d.body.setAllowGravity(false);
     d.body.setSize(16, 4);
@@ -885,8 +901,8 @@ class Crusher {
   constructor(scene, x0, topY, width, floorY, phaseMs) {
     this.scene = scene;
     this.x0 = x0; this.topY = topY; this.w = width * TILE_SIZE; this.floorY = floorY;
-    this.block = scene.add.tileSprite(x0, topY, this.w, TILE_SIZE, 'crusher').setOrigin(0, 0).setDepth(2);
-    this.chain = scene.add.tileSprite(x0 + this.w / 2 - 3, topY, 6, 8, 'chain').setOrigin(0, 0).setDepth(1).setVisible(false);
+    this.block = scene.add.tileSprite(x0, topY, this.w, TILE_SIZE, themeTex(scene, 'crusher')).setOrigin(0, 0).setDepth(2);
+    this.chain = scene.add.tileSprite(x0 + this.w / 2 - 3, topY, 6, 8, themeTex(scene, 'chain')).setOrigin(0, 0).setDepth(1).setVisible(false);
     this.mode = 'up';
     this.modeUntil = 1200 + phaseMs;
     this.y = topY;
@@ -2082,6 +2098,312 @@ function spawnShipDecor(scene, type, col, row) {
     return img;
   }
   return scene.add.image(x, y, `prop-${type}`).setOrigin(0.5, 1).setDepth(-2);
+}
+
+// ============================================================================
+// Stage 6 (ice cave) entities
+// ============================================================================
+
+// ---------------------------------------------------------------- Boss: Frost Yeti
+// Stage 6 boss, 7 stomps, in a tall ice chamber with tiers of ledges. Stomps
+// only land while its feet are frozen into the floor after a ground pound.
+// Rotates:
+//   throw:  winds up, then lobs snowballs at the frog (3, or 5 when enraged)
+//   pound:  crouches, leaps at the frog and slams down: icicles shake loose
+//           from the ceiling (one above the frog), then fall. Its feet freeze
+//           in for ~2 s: the stomp window
+//   breath: inhales (flashes blue), then breathes a cone of frost along the
+//           floor for ~1 s. Get up on a ledge.
+// At 2 HP it enrages: faster, shorter warnings, more icicles, shorter freeze.
+class FrostYeti extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'yeti-1');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setSize(48, 66).setOffset(18, 22);
+    this.body.setGravityY(PHYSICS.gravityDown);
+    this.setCollideWorldBounds(true);
+    this.setDepth(5);
+    this.minX = minX; this.maxX = maxX; this.triggerX = triggerX;
+    this.maxHealth = 7;
+    this.health = 7;
+    this.dir = -1;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.groundY = null;
+    this.ceilingY = 0;
+    this.shotsLeft = 0;
+    this.nextShotAt = 0;
+    this.leftGroundAt = 0;
+    this.breathScale = 0;
+    this.breath = scene.add.image(x, y, 'frost-breath').setOrigin(0, 0.5).setDepth(6).setVisible(false);
+    // snowballs + icicles share one pool (MainScene hurts the frog on overlap)
+    this.projectiles = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 6; i++) {
+      const o = this.projectiles.create(-200, -200, 'snowball');
+      o.kind = 'snowball'; o.body.setCircle(7, 2, 2); o.expireAt = 0;
+      this.retireProjectile(o);
+    }
+    for (let i = 0; i < 8; i++) {
+      const o = this.projectiles.create(-200, -200, 'icicle');
+      o.kind = 'icicle'; o.body.setSize(10, 28).setOffset(3, 6); o.expireAt = 0; o.fallAt = 0; o.homeX = 0; o.hanging = false;
+      this.retireProjectile(o);
+    }
+  }
+
+  /** ceilingY: px of the chamber ceiling (icicles hang just under it). */
+  setChamber(ceilingY) { this.ceilingY = ceilingY; }
+
+  get walkSpeed() { return [0, 130, 115, 100, 90, 80, 70, 60][this.health]; }
+  get pauseMs() { return [0, 700, 900, 1100, 1300, 1500, 1700, 1900][this.health]; }
+  get windupMs() { return this.enraged ? 450 : 700; }
+  get stuckMs() { return this.enraged ? 1600 : 2300; }
+  get icicleWarnMs() { return this.enraged ? 550 : 800; }
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return this.mode === 'stuck' && !this.isInvulnerable(time); }
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+  face(px) { if (Math.abs(px - this.x) > 4) this.dir = px < this.x ? -1 : 1; }
+
+  retireProjectile(o) {
+    o.setActive(false).setVisible(false);
+    o.body.enable = false;
+    o.hanging = false;
+    o.setVelocity(0, 0);
+  }
+
+  shatter(o) {
+    const v = this.scene.cameras.main.worldView;
+    if (o.x > v.x && o.x < v.right) {
+      const bits = this.scene.add.image(o.x, o.y + 10, 'ice-shatter').setDepth(4);
+      this.scene.tweens.add({ targets: bits, y: bits.y - 10, alpha: 0, duration: 350, onComplete: () => bits.destroy() });
+    }
+    this.retireProjectile(o);
+  }
+
+  update(time, player) {
+    if (this.dead) return;
+    const grounded = this.body.enable && this.body.blocked.down;
+    if (grounded) this.groundY = this.body.bottom;
+    const floorY = this.groundY || this.body.bottom;
+    const shots = this.projectiles.getChildren();
+    for (let i = 0; i < shots.length; i++) {
+      const o = shots[i];
+      if (!o.active) continue;
+      if (o.hanging) {
+        o.x = o.homeX + (Math.floor(time / 40) % 2 ? 1.5 : -1.5);
+        if (time >= o.fallAt) {
+          o.hanging = false;
+          o.x = o.homeX;
+          o.body.enable = true;
+          o.body.reset(o.homeX, o.y);
+          o.body.setAllowGravity(true);
+          o.body.setGravityY(PHYSICS.gravityDown);
+        }
+      } else if (o.kind === 'icicle' && o.y > floorY - 18) this.shatter(o);
+      else if (time > o.expireAt || o.y > floorY - 6) this.retireProjectile(o);
+    }
+
+    switch (this.mode) {
+      case 'sleep':
+        this.setVelocityX(0);
+        this.setTexture(Math.floor(time / 500) % 2 === 0 ? 'yeti-1' : 'yeti-2');
+        if (player.x > this.triggerX) {
+          SFX.roar();
+          this.scene.cameras.main.shake(300, 0.008);
+          this.setMode('walk', 1500, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'walk': {
+        this.face(player.x);
+        const close = Math.abs(player.x - this.x) < 16;
+        let vx = close ? 0 : this.walkSpeed * this.dir;
+        if ((vx < 0 && this.x <= this.minX) || (vx > 0 && this.x >= this.maxX)) vx = 0;
+        this.setVelocityX(vx);
+        this.setTexture(vx !== 0 && Math.floor(time / 170) % 2 === 0 ? 'yeti-2' : 'yeti-1');
+        if (time >= this.modeUntil && grounded) this.startAttack(time, player);
+        break;
+      }
+      case 'throwWind':
+        this.setVelocityX(0); this.face(player.x);
+        this.setTexture('yeti-throw');
+        if (time >= this.modeUntil) { this.mode = 'throw'; this.shotsLeft = this.enraged ? 5 : 3; this.nextShotAt = time; }
+        break;
+      case 'throw':
+        this.setVelocityX(0); this.face(player.x);
+        if (this.shotsLeft > 0 && time >= this.nextShotAt) {
+          this.throwSnowball(time, player);
+          this.shotsLeft -= 1;
+          this.nextShotAt = time + 280;
+          this.setTexture(this.shotsLeft % 2 ? 'yeti-throw' : 'yeti-1');
+        }
+        if (this.shotsLeft === 0 && time >= this.nextShotAt) this.setMode('walk', this.pauseMs, time);
+        break;
+      case 'poundWind':
+        this.setVelocityX(0); this.face(player.x);
+        this.setTexture('yeti-wind');
+        if (time >= this.modeUntil) {
+          // leap at the frog
+          const vx = Phaser.Math.Clamp((player.x - this.x) / 0.9, -280, 280);
+          this.setVelocity(vx, -720);
+          this.leftGroundAt = time;
+          this.mode = 'air';
+          SFX.jump();
+        }
+        break;
+      case 'air':
+        this.setTexture('yeti-air');
+        if ((this.body.velocity.x < 0 && this.x <= this.minX) || (this.body.velocity.x > 0 && this.x >= this.maxX)) this.setVelocityX(0);
+        if (grounded && time - this.leftGroundAt > 200) this.land(time, player);
+        break;
+      case 'stuck':
+        this.setVelocityX(0);
+        this.setTexture('yeti-stuck');
+        if (time >= this.modeUntil) { this.face(player.x); this.setMode('walk', this.pauseMs, time); }
+        break;
+      case 'breathWind':
+        this.setVelocityX(0); this.face(player.x);
+        this.setTexture('yeti-wind');
+        if (time >= this.modeUntil) { this.setMode('breath', 1100, time); this.breathScale = 0.15; SFX.gust(); }
+        break;
+      case 'breath': {
+        this.setVelocityX(0);
+        this.setTexture('yeti-wind');
+        this.breathScale = Math.min(1, this.breathScale + 0.08);
+        const mx = this.x + this.dir * 30, my = floorY - 26;
+        this.breath.setVisible(true).setOrigin(this.dir > 0 ? 0 : 1, 0.5).setFlipX(this.dir < 0)
+          .setPosition(mx, my).setScale(this.breathScale, 0.6 + this.breathScale * 0.4)
+          .setAlpha(0.75 + Math.sin(time / 50) * 0.2);
+        // hitbox: the cone along the floor in front of the mouth
+        const reach = 200 * this.breathScale;
+        const x0 = this.dir > 0 ? mx : mx - reach, x1 = this.dir > 0 ? mx + reach : mx;
+        const pb = player.body;
+        if (player.alive && pb.right > x0 && pb.left < x1 && pb.bottom > floorY - 52 && pb.top < floorY) player.hurt(this.x);
+        if (time >= this.modeUntil) { this.breath.setVisible(false); this.setMode('walk', this.pauseMs, time); }
+        break;
+      }
+      default:
+        break;
+    }
+
+    this.setFlipX(this.dir < 0);
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if (this.mode === 'throwWind' || this.mode === 'poundWind') {
+      if (Math.floor(time / 90) % 2) this.setTint(0xff7050); else this.clearTint();
+    } else if (this.mode === 'breathWind') {
+      if (Math.floor(time / 90) % 2) this.setTint(0x60d0ff); else this.clearTint();
+    } else if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a);
+    else this.clearTint();
+    this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  startAttack(time, player) {
+    const kind = ['throw', 'pound', 'breath', 'pound'][this.attackIndex % 4];
+    this.attackIndex += 1;
+    this.face(player.x);
+    this.setVelocityX(0);
+    if (kind === 'throw') this.setMode('throwWind', this.windupMs, time);
+    else if (kind === 'pound') { SFX.roar(); this.setMode('poundWind', this.windupMs, time); }
+    else { SFX.cast(); this.setMode('breathWind', this.windupMs + 200, time); }
+  }
+
+  land(time, player) {
+    this.setVelocityX(0);
+    SFX.crush();
+    this.scene.cameras.main.shake(300, 0.012);
+    // icicles shake loose: one right above the frog, the rest spread over the chamber
+    const n = this.enraged ? 6 : 4;
+    const span = this.maxX - this.minX;
+    for (let i = 0; i < n; i++) {
+      const o = this.projectiles.getChildren().find((x) => x.kind === 'icicle' && !x.active);
+      if (!o) break;
+      let x = i === 0 ? player.x : this.minX + ((i - 0.5 + Math.random() * 0.8) / (n - 1)) * span;
+      x = Phaser.Math.Clamp(x, this.minX - 20, this.maxX + 20);
+      o.homeX = x; o.hanging = true;
+      o.fallAt = time + this.icicleWarnMs + i * 90;
+      o.setActive(true).setVisible(true);
+      o.body.enable = false;
+      o.setPosition(x, this.ceilingY + 18);
+    }
+    this.setMode('stuck', this.stuckMs, time);
+  }
+
+  throwSnowball(time, player) {
+    const o = this.projectiles.getChildren().find((x) => x.kind === 'snowball' && !x.active);
+    if (!o) return;
+    const g = 900, t = 0.8 + (this.shotsLeft % 2) * 0.18;
+    const sx = this.x + this.dir * 24, sy = this.y - 40;
+    const n = this.enraged ? 5 : 3;
+    const tx = player.x + (this.shotsLeft - 1 - (n - 1) / 2) * 34;
+    o.setActive(true).setVisible(true);
+    o.body.enable = true;
+    o.body.setAllowGravity(true);
+    o.body.setGravityY(g);
+    o.body.reset(sx, sy);
+    o.setVelocity((tx - sx) / t, (player.y - sy) / t - 0.5 * g * t);
+    o.expireAt = time + 3000;
+    SFX.shoot();
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    // breaks free with a hop and goes back to walking
+    this.setVelocityY(-320);
+    this.setMode('walk', 900, time);
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.breath.destroy();
+    this.projectiles.getChildren().forEach((o) => this.retireProjectile(o));
+    this.clearTint();
+    this.setAlpha(1).setTexture('yeti-stuck');
+    SFX.gameover();
+    this.scene.tweens.add({
+      targets: this, scaleY: 0.2, scaleX: 1.3, y: this.y + 30, alpha: 0, duration: 900, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- ice cave decor helper (cell coords)
+// 'torch' -> glowing crystal cluster, 'glyph' -> frost pattern on the wall, 'urn' -> snow pile
+function spawnIceDecor(scene, type, col, row) {
+  const x = col * TILE_SIZE + 16, y = row * TILE_SIZE + 16;
+  if (type === 'torch') {
+    const glow = scene.add.image(x, y, 'crystal-glow').setDepth(-3).setBlendMode(Phaser.BlendModes.ADD);
+    scene.tweens.add({ targets: glow, alpha: { from: 0.6, to: 1 }, duration: 1400 + ((col * 37 + row * 11) % 600), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    scene.add.image(x, y + 2, 'crystal').setDepth(-2);
+  } else if (type === 'glyph') {
+    scene.add.image(x, y, 'frost').setDepth(-3).setAlpha(0.85);
+  } else if (type === 'urn') {
+    scene.add.image(x, (row + 1) * TILE_SIZE + 2, 'snowpile').setOrigin(0.5, 1).setDepth(-2);
+  }
 }
 
 // ---------------------------------------------------------------- river decor helper (cell coords)

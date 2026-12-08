@@ -21,6 +21,12 @@
 //   i torch   g wall glyphs   r urn   (decor, air cells)
 // New entity lists: darts, crushers, levers, gates, fakeWalls (+ Stage 2's
 // quicksand / crumbles); crawlers[].kind 'mummy' | 'scarab', flyers[].kind 'bat'.
+//
+// Stage 6 (ice cave, level6.js) reuses the same parser and maze generator with
+// meta/opts.theme = 'ice': m/k/v become snow golem / penguin / ice bat, the
+// traps get ice textures, and two extra map/maze features exist:
+//   =  slippery ice floor (solid)  -> entities.iceFloors [{ c0, c1, row }]
+//   sliding ice platforms           -> entities.logs (key 'ice-slider-2')
 // ============================================================================
 
 /** Small deterministic RNG (mulberry32) so a seed always builds the same maze. */
@@ -38,8 +44,9 @@ function pyramidRng(seed) {
 /** Character map (array of strings or char arrays) -> level object. */
 function parsePyramidMap(map, meta) {
   const rows = map.length, cols = map[0].length;
+  const theme = meta.theme || 'pyramid', ice = theme === 'ice';
   const ch = (r, c) => (r < 0 || r >= rows || c < 0 || c >= cols ? '#' : map[r][c]);
-  const SOLID = '#><';
+  const SOLID = '#><=';
   const isSolid = (r, c) => SOLID.includes(ch(r, c));
   const grid = [];
   for (let r = 0; r < rows; r++) {
@@ -58,6 +65,7 @@ function parsePyramidMap(map, meta) {
     door: null, playerStart: null, decorSuns: [], boss: null,
     worms: [], quicksand: [], crumbles: [], gusts: [], decor: [],
     darts: [], crushers: [], levers: [], gates: [], fakeWalls: [], treasures: [],
+    iceFloors: [], logs: (meta.movers || []).map((m) => Object.assign({ key: 'ice-slider-2', width: 2 }, m)),
   };
   const standable = (r, c) => !isSolid(r, c) && !'ABC*~'.includes(ch(r, c))
     && (isSolid(r + 1, c) || ch(r + 1, c) === '-' || 'ABC'.includes(ch(r + 1, c)));
@@ -92,11 +100,11 @@ function parsePyramidMap(map, meta) {
       } else if (k === 'm' || k === 'k') {
         const [a, b] = walkBounds(r, c);
         entities.crawlers.push(k === 'm'
-          ? { kind: 'mummy', minCol: a, maxCol: b, row: r }
-          : { kind: 'scarab', minCol: a, maxCol: b, row: r, speed: 75 });
+          ? { kind: ice ? 'golem' : 'mummy', minCol: a, maxCol: b, row: r }
+          : { kind: ice ? 'penguin' : 'scarab', minCol: a, maxCol: b, row: r, speed: ice ? 85 : 75 });
       } else if (k === 'v') {
         const [a, b] = flyBounds(r, c);
-        entities.flyers.push({ kind: 'bat', minCol: a, maxCol: b, row: r, amp: 0.6, speed: 72 });
+        entities.flyers.push({ kind: ice ? 'icebat' : 'bat', minCol: a, maxCol: b, row: r, amp: 0.6, speed: 72 });
       } else if ('abc'.includes(k)) entities.levers.push({ col: c, row: r, id: k });
       else if ('ABC'.includes(k)) entities.gates.push({ col: c, row: r, id: k.toLowerCase() });
       else if (k === '%') entities.fakeWalls.push({ col: c, row: r });
@@ -108,6 +116,14 @@ function parsePyramidMap(map, meta) {
       else if (k === 'i') entities.decor.push({ type: 'torch', col: c, row: r });
       else if (k === 'g') entities.decor.push({ type: 'glyph', col: c, row: r });
       else if (k === 'r') entities.decor.push({ type: 'urn', col: c, row: r });
+    }
+  }
+  // ice floors: runs of '='
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (ch(r, c) !== '=' || ch(r, c - 1) === '=') continue;
+      let c1 = c; while (ch(r, c1 + 1) === '=') c1++;
+      entities.iceFloors.push({ c0: c, c1, row: r });
     }
   }
   // quicksand: rectangles of '~' (top row run + depth)
@@ -128,7 +144,7 @@ function parsePyramidMap(map, meta) {
   for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) if (grid[r][c] !== TILE.EMPTY) { surfaceRow[c] = r; break; }
   return {
     cols, rows, tileSize: TILE_SIZE, grid, surfaceRow, entities,
-    number: meta.number, title: meta.title, theme: 'pyramid', hasPits: false,
+    number: meta.number, title: meta.title, theme, hasPits: false,
   };
 }
 
@@ -271,11 +287,12 @@ function buildPyramidMaze(opts) {
   const roomFloorCols = (i) => {
     const { x, y } = room(i), fr = floorRow(y), out = [];
     for (let c = x * W + 2; c <= (x + 1) * W - 2; c++) {
-      if (reserved[i].has(c) || get(fr - 1, c) !== '.' || !'#'.includes(get(fr, c))) continue;
+      if (reserved[i].has(c) || get(fr - 1, c) !== '.' || !'#='.includes(get(fr, c))) continue;
       out.push(c);
     }
     return out;
   };
+  const movers = [];
   const features = Object.entries(opts.features);
   const totalW = features.reduce((s, [, w]) => s + w, 0);
   const rollFeature = () => { let t = rng() * totalW; for (const [k, w] of features) { t -= w; if (t <= 0) return k; } return features[0][0]; };
@@ -338,6 +355,20 @@ function buildPyramidMaze(opts) {
         const w = mid.includes(c + 2) ? 3 : 2;
         for (let k = c; k < c + w; k++) { set(fr, k, '*'); reserved[i].add(k); }
         place(fr - 2, c, 'o');
+      } else if (kind === 'slide') {
+        // Stage 6: the whole floor is slippery ice
+        let n2 = 0;
+        for (let c = x0 + 1; c <= x0 + W - 1; c++) if (get(fr, c) === '#') { set(fr, c, '='); n2++; }
+        if (!n2) continue;
+        place(fr - 2, x0 + 3, 'o'); place(fr - 2, x0 + 7, 'o');
+      } else if (kind === 'mover') {
+        // Stage 6: a sliding ice platform crossing the room 3 rows up, coins above its path
+        if (movers.some((m) => m.room === i)) continue;
+        let clear = true;
+        for (let r = fr - 5; r <= fr - 3 && clear; r++) for (let c = x0 + 1; c <= x0 + W - 1; c++) if (!'.ig'.includes(get(r, c))) { clear = false; break; }
+        if (!clear) continue;
+        movers.push({ room: i, minCol: x0 + 1, maxCol: x0 + W - 3, row: fr - 3, speed: 50 + Math.floor(rng() * 20) });
+        place(fr - 5, x0 + 3, 'o'); place(fr - 5, x0 + 6, 'o');
       } else if (kind === 'quicksand' && y === rh - 1) {
         const c = mid.find((k) => mid.includes(k + 1));
         if (c === undefined) continue;
@@ -383,7 +414,7 @@ function buildPyramidMaze(opts) {
     }
   });
 
-  const level = parsePyramidMap(map, { number: opts.number, title: opts.title });
+  const level = parsePyramidMap(map, { number: opts.number, title: opts.title, theme: opts.theme, movers: movers.map(({ room: _r, ...m }) => m) });
   level.mazeInfo = { rooms: rw * rh, routeRooms: path.length, storeys: rh, features: counts, gates: gateEdges.length, fakes: fakeEdges.size, treasures: treasuresPlaced };
   return level;
 }

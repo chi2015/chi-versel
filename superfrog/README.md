@@ -70,6 +70,11 @@ src/
                          cannon, barrels, sail trampoline, rowboat, cargo lift,
                          rat/pirate/parrot/gull/shark, chest + pearl, Captain Barnacle
   level5.js             Stage 5 level DATA (5-1 … 5-4)
+  textures-ice.js       Stage 6 art: ice tiles (+ "tileset-ice"), cave wall,
+                         crystals, ice floor glaze, sliding platform, ice traps,
+                         penguin/snow golem/ice bat, Frost Yeti + snowball/icicle
+  level6.js             Stage 6 level DATA (6-1 … 6-3 via the Stage 3 maze
+                         generator with theme 'ice', hand-built 6-4)
   level.js              Level DATA ONLY (no Phaser calls): builds a smooth
                          walkable height-map, carves the cave shafts/tunnel,
                          and returns a tile grid + entity spawn list — the
@@ -82,7 +87,8 @@ src/
                          Stage 3: Mummy, DartTrap, Crusher, Pharaoh + pyramid decor;
                          Stage 4: MovingPlatform, LilyPad, Fish, CrocKing + river decor;
                          Stage 5: Pirate, Cannon, Barrel, BarrelChute, Bouncer,
-                         CaptainBarnacle + ship decor
+                         CaptainBarnacle + ship decor;
+                         Stage 6: FrostYeti + ice decor (traps/Mummy re-skinned)
   HUD.js                 Top-left hearts + score display
   TouchControls.js       On-screen mobile buttons
   BootScene.js            Generates all textures, then starts MainScene
@@ -345,8 +351,47 @@ He only gets dazed by charging into a wall. He rotates:
    when enraged).
 
 At 2 HP he enrages: faster charge (340 → 420), shorter warnings
-(0.7 s → 0.48 s) and a shorter daze (2.3 s → 1.7 s). 5-4 is the last level:
-after it, the button on the completion screen goes back to the main menu.
+(0.7 s → 0.48 s) and a shorter daze (2.3 s → 1.7 s).
+
+## Stage 6 — Ice Cave (levels 6-1 … 6-4)
+
+Frozen caves built as room mazes, exactly like the pyramid in Stage 3
+(`level6.js` calls `buildPyramidMaze` from `level3.js` with `theme: 'ice'`; art in
+`textures-ice.js`). Ladders, ledge shafts, levers + gates, fake walls and
+treasures in dead ends all work the same way. The traps are re-skinned: icicle
+darts, ice-block crushers, cracking ice blocks, ice spikes.
+
+| Level | Rooms | New in this level |
+|---|---|---|
+| 6-1 Frozen Grotto | 6×4 | slippery ice floors, sliding ice platforms, penguins, ice bats |
+| 6-2 Glacier Halls | 8×5 | snow golems, ice crushers, icicle darts, cracking ice, fake walls |
+| 6-3 Crystal Labyrinth | 9×6 | two lever gates, everything denser |
+| 6-4 Frost Yeti | 40×30 tiles | icy climb, then the boss (7 stomps) |
+
+### Ice mechanics (tuning in `ICE` in `constants.js`)
+- **Ice floor** (blue glossy glaze, `=` in the maze maps): while you stand on
+  it you speed up slowly, turn slowly, and keep sliding about 2 tiles after you
+  let go (a bit more at top speed). Normal snow-capped floors behave as before.
+- **Sliding ice platform:** a 2-tile slab gliding back and forth across a room
+  3 rows above the floor, with coins above its path. It carries you.
+- **Penguins** waddle fast along floors. **Snow golems** are slow, sturdy
+  walkers (the Mummy with a new skin). **Ice bats** are re-skinned flyers.
+
+### Boss: Frost Yeti (6-4)
+A tall chamber with a partly iced floor and three tiers of ledges. It takes
+**7 stomps**, and stomps only land while its **feet are frozen**. It cycles
+snowballs → ground pound → frost breath → ground pound:
+1. **Snowballs:** winds up (flashing red) and lobs 3 snowballs at you (5 when
+   enraged).
+2. **Ground pound:** winds up, then leaps at you. When it lands, its feet freeze
+   for 2.3 s and icicles shake loose from the ceiling (one above you). They
+   wobble before they fall. Dodge them, then stomp.
+3. **Frost breath:** flashes blue, then breathes a freezing cone along the floor.
+   Get up onto a low ledge.
+
+At 2 HP it enrages: shorter warnings (0.7 s → 0.45 s), more icicles that fall
+sooner, and a shorter freeze (2.3 s → 1.6 s). 6-4 is the last level: after it,
+the button on the completion screen goes back to the main menu.
 
 ### Cheat codes
 | Level | Code |
@@ -370,6 +415,10 @@ after it, the button on the completion screen goes back to the main menu.
 | 5-2 | 4392 |
 | 5-3 | 8730 |
 | 5-4 | 1965 |
+| 6-1 | 3581 |
+| 6-2 | 7024 |
+| 6-3 | 4669 |
+| 6-4 | 9137 |
 
 ## Technical notes
 

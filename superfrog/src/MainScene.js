@@ -18,7 +18,7 @@ class MainScene extends Phaser.Scene {
     ['crumblesGroup', 'dartsGroup', 'fishGroup', 'gatesGroup', 'liliesGroup', 'moversGroup', 'summonsGroup',
       'treasuresGroup', 'wormsGroup', 'cloudLayer', 'mountainLayer', 'duneLayer', 'mesaLayer', 'hazeLayer',
       'pyramidBg', 'riverHills', 'riverTrees', 'barrelsGroup', 'bouncersGroup', 'seaFar', 'farShips', 'pendingBounce',
-      'boss', 'bossName', 'bossHint', 'lastSafe'].forEach((k) => { this[k] = null; });
+      'boss', 'bossName', 'bossHint', 'lastSafe', 'iceGrid'].forEach((k) => { this[k] = null; });
     // Same reason: listeners added below are removed when the level shuts down,
     // or they would pile up (and e.g. pay the boss bonus once per restart).
     this.levelListeners = [];
@@ -54,7 +54,7 @@ class MainScene extends Phaser.Scene {
     this.crumbles = [];
     this.gusts = [];
     this.quicksand = [];
-    this.env = { quicksand: false, windX: 0 }; // reused every frame, passed to Player.update
+    this.env = { quicksand: false, windX: 0, ice: false }; // reused every frame, passed to Player.update
     // Stage 3 traps
     this.dartTraps = [];
     this.crushers = [];
@@ -362,9 +362,9 @@ class MainScene extends Phaser.Scene {
       this.seaFar = this.add.tileSprite(0, hz - 20, vw, 240, 'sea-far-tile').setOrigin(0, 0).setScrollFactor(0).setDepth(-72);
       return;
     }
-    if (this.theme === 'pyramid') {
-      // inside: a dim carved back wall that scrolls at half speed in both directions
-      this.pyramidBg = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, 'pyr-bg')
+    if (this.theme === 'pyramid' || this.theme === 'ice') {
+      // inside: a dim carved back wall (Stage 6: frozen cave wall) that scrolls at half speed in both directions
+      this.pyramidBg = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, this.theme === 'ice' ? 'ice-bg' : 'pyr-bg')
         .setOrigin(0, 0).setScrollFactor(0).setDepth(-100);
       return;
     }
@@ -411,7 +411,7 @@ class MainScene extends Phaser.Scene {
 
     const makeLayer = (data, depth) => {
       const map = this.make.tilemap({ data, tileWidth: T, tileHeight: T });
-      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river', ship: 'tileset-ship' }[this.theme] || 'tileset';
+      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river', ship: 'tileset-ship', ice: 'tileset-ice' }[this.theme] || 'tileset';
       const tileset = map.addTilesetImage('tiles', tilesetKey, T, T, 0, 0);
       const layer = map.createLayer(0, tileset, 0, 0).setDepth(depth);
       return layer;
@@ -458,6 +458,7 @@ class MainScene extends Phaser.Scene {
     (level.entities.decor || []).forEach((d) => {
       if (this.theme === 'pyramid') spawnPyramidDecor(this, d.type, d.col, d.row);
       else if (this.theme === 'ship') spawnShipDecor(this, d.type, d.col, d.row);
+      else if (this.theme === 'ice') spawnIceDecor(this, d.type, d.col, d.row);
       else if (this.theme === 'river') spawnRiverDecor(this, d.type, d.col, d.row);
       else spawnDesertDecor(this, d.type, d.col * TILE_SIZE + 16, (d.row + 1) * TILE_SIZE, d.scale);
     });
@@ -491,7 +492,7 @@ class MainScene extends Phaser.Scene {
     e.fruits.forEach((f) => this.fruits.push(new Fruit(this, f.col * TILE_SIZE + 16, f.row * TILE_SIZE + 16, f.type)));
     (e.treasures || []).forEach((t) => this.treasures.push(new Treasure(this, t.col * TILE_SIZE + 16, t.row * TILE_SIZE + 16, t.type)));
 
-    const spikeKey = (s) => (s.kind === 'cactus' ? 'spike-cactus' : this.theme === 'desert' ? 'spike-desert' : 'spike');
+    const spikeKey = (s) => (s.kind === 'cactus' ? 'spike-cactus' : this.theme === 'desert' ? 'spike-desert' : this.theme === 'ice' ? 'spike-ice' : 'spike');
     e.spikes.forEach((s) => {
       const spr = this.spikesGroup.create(s.col * TILE_SIZE + 16, s.row * TILE_SIZE + 24, spikeKey(s));
       spr.setSize(26, 12).setOffset(3, 4).refreshBody();
@@ -502,6 +503,8 @@ class MainScene extends Phaser.Scene {
       let crawler;
       if (c.kind === 'scorpion') crawler = new Scorpion(this, minX, c.row * TILE_SIZE + 16, minX, maxX);
       else if (c.kind === 'mummy') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX);
+      else if (c.kind === 'golem') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX, 'golem');
+      else if (c.kind === 'penguin') { crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, 'penguin'); crawler.setOffset(5, 10); }
       else if (c.kind === 'pirate') crawler = new Pirate(this, minX, c.row * TILE_SIZE + 12, minX, maxX);
       else if (c.kind === 'rat') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, 'rat');
       else crawler = new Crawler(this, minX, c.row * TILE_SIZE + 16, minX, maxX, c.kind === 'scarab' || c.kind === 'crab' ? c.kind : undefined);
@@ -591,15 +594,24 @@ class MainScene extends Phaser.Scene {
     (e.bouncers || []).forEach((b) => this.bouncers.push(new Bouncer(this, b.col * T, b.row * T)));
 
     (e.fakeWalls || []).forEach((f) => {
-      this.fakeWalls.push(this.add.image(f.col * T + 16, f.row * T + 16, 'fake-wall').setDepth(4));
+      this.fakeWalls.push(this.add.image(f.col * T + 16, f.row * T + 16, themeTex(this, 'fake-wall')).setDepth(4));
     });
+    // Stage 6: slippery ice floors -> a frosted strip on top + a cell lookup for updateEnvironment
+    if ((e.iceFloors || []).length) {
+      this.iceGrid = new Uint8Array(level.rows * level.cols);
+      e.iceFloors.forEach((f) => {
+        for (let c = f.c0; c <= f.c1; c++) this.iceGrid[f.row * level.cols + c] = 1;
+        this.add.tileSprite(f.c0 * T, f.row * T - 2, (f.c1 - f.c0 + 1) * T, 10, 'ice-sheet').setOrigin(0, 0).setDepth(1);
+      });
+    }
 
     if (e.boss) {
       const b = e.boss;
-      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing, captain: CaptainBarnacle }[b.type] || Boss;
+      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing, captain: CaptainBarnacle, yeti: FrostYeti }[b.type] || Boss;
       this.boss = new BossClass(this, b.col * TILE_SIZE + 16, b.row * TILE_SIZE + 16,
         b.minCol * TILE_SIZE + 32, b.maxCol * TILE_SIZE, b.triggerCol * TILE_SIZE);
-      if (b.spots) this.boss.setSpots(b.spots, b.topRow);
+      if (b.spots && this.boss.setSpots) this.boss.setSpots(b.spots, b.topRow);
+      if (b.ceilingRow !== undefined && this.boss.setChamber) this.boss.setChamber(b.ceilingRow * TILE_SIZE);
       this.bossName = b.name || 'King Beetle';
       this.bossHint = b.hint || 'Jump on it 3 times!';
     } else {
@@ -892,6 +904,7 @@ class MainScene extends Phaser.Scene {
     for (let i = 0; i < this.crumbles.length; i++) this.crumbles[i].update(time);
     this.updateTraps(time, delta);
     if (this.theme === 'river' || this.theme === 'ship') this.updateRiver(time);
+    else for (let i = 0; i < this.movers.length; i++) this.movers[i].update(time); // Stage 6 ice sliders
     if (this.theme === 'ship') this.updateShip(time, delta);
 
     // safety net: falling out of the world counts as a hit-to-death
@@ -923,6 +936,19 @@ class MainScene extends Phaser.Scene {
     }
     if (inSand && !this.env.quicksand) SFX.sink();
     this.env.quicksand = inSand;
+    // Stage 6: standing on an ice cell (checked under the middle and both edges of the feet)
+    let onIce = false;
+    if (this.iceGrid && p.body.blocked.down) {
+      const cols = this.level.cols, row = Math.floor((p.body.bottom + 2) / TILE_SIZE);
+      if (row >= 0 && row < this.level.rows) {
+        const base = row * cols;
+        const cl = Math.floor((p.body.left + 2) / TILE_SIZE), cm = Math.floor(p.body.center.x / TILE_SIZE), cr = Math.floor((p.body.right - 2) / TILE_SIZE);
+        onIce = (cm >= 0 && cm < cols && this.iceGrid[base + cm] === 1)
+          || (cl >= 0 && cl < cols && this.iceGrid[base + cl] === 1)
+          || (cr >= 0 && cr < cols && this.iceGrid[base + cr] === 1);
+      }
+    }
+    this.env.ice = onIce;
     this.env.windX = windX;
   }
 
