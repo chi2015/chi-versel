@@ -523,7 +523,8 @@ class GustZone {
     this.x0 = x0; this.y0 = y0; this.x1 = x1; this.y1 = y1;
     this.dir = dir; this.onMs = onMs; this.offMs = offMs; this.phaseMs = phaseMs || 0;
     this.state = 'calm';
-    this.haze = scene.add.rectangle((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, COLORS.sandLight, 1)
+    // Stage 7: a white blizzard instead of a sandstorm
+    this.haze = scene.add.rectangle((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, scene.theme === 'mountain' ? COLORS.snow : COLORS.sandLight, 1)
       .setDepth(4).setAlpha(0);
     this.streaks = [];
     const w = x1 - x0, h = y1 - y0;
@@ -531,7 +532,7 @@ class GustZone {
       // deterministic scatter (no Math.random so the pattern is stable)
       const sx = x0 + ((i * 97) % 100) / 100 * w;
       const sy = y0 + ((i * 53 + 17) % 100) / 100 * h;
-      this.streaks.push(scene.add.image(sx, sy, 'sand-streak').setDepth(4).setAlpha(0).setFlipX(dir < 0));
+      this.streaks.push(scene.add.image(sx, sy, themeTex(scene, 'sand-streak')).setDepth(4).setAlpha(0).setFlipX(dir < 0));
     }
   }
 
@@ -1653,10 +1654,13 @@ class CrocKing extends Phaser.Physics.Arcade.Sprite {
 // Patrols its stretch of deck; when the frog is on the same deck within ~5
 // tiles it turns and lunges at it with its cutlass (faster than a mummy).
 class Pirate extends Crawler {
-  constructor(scene, x, y, minX, maxX) {
-    super(scene, x, y, minX, maxX, 'pirate');
-    this.setSize(18, 30).setOffset(7, 10);
+  // skin 'goat' = Stage 7 mountain goat (same patrol + charge, own body size)
+  constructor(scene, x, y, minX, maxX, skin) {
+    super(scene, x, y, minX, maxX, skin || 'pirate');
+    if (this.skin === 'goat') this.setSize(26, 22).setOffset(5, 10);
+    else this.setSize(18, 30).setOffset(7, 10);
     this.speed = 40;
+    this.tex1 = `${this.skin}-1`; this.tex2 = `${this.skin}-2`; this.texLunge = `${this.skin}-lunge`;
   }
 
   update(time) {
@@ -1671,8 +1675,8 @@ class Pirate extends Crawler {
     if (this.body.blocked.left) this.dir = 1;
     this.setVelocityX((near ? 90 : this.speed) * this.dir);
     this.setFlipX(this.dir < 0);
-    if (near) this.setTexture(Math.floor(time / 200) % 2 ? 'pirate-lunge' : 'pirate-2');
-    else this.setTexture(Math.floor(time / 260) % 2 === 0 ? 'pirate-1' : 'pirate-2');
+    if (near) this.setTexture(Math.floor(time / 200) % 2 ? this.texLunge : this.tex2);
+    else this.setTexture(Math.floor(time / 260) % 2 === 0 ? this.tex1 : this.tex2);
   }
 }
 
@@ -1690,8 +1694,10 @@ class Cannon {
     this.phaseMs = phaseMs;
     this.balls = balls;
     this.lastT = -1;
-    this.img = scene.add.image(x, groundY, 'cannon').setOrigin(0.5, 1).setDepth(1).setFlipX(dir < 0);
-    this.spark = scene.add.image(x - dir * 18, groundY - 27, 'fuse-spark').setDepth(2).setVisible(false);
+    // Stage 7: a snow cannon firing packed snowballs
+    this.img = scene.add.image(x, groundY, themeTex(scene, 'cannon')).setOrigin(0.5, 1).setDepth(1).setFlipX(dir < 0);
+    this.spark = scene.add.image(x - dir * 18, groundY - 27, themeTex(scene, 'fuse-spark')).setDepth(2).setVisible(false);
+    this.ballKey = themeTex(scene, 'cannonball');
   }
 
   update(time) {
@@ -1704,9 +1710,9 @@ class Cannon {
 
   fire(time) {
     const x = this.x + this.dir * 26, y = this.y;
-    const b = this.balls.get(x, y, 'cannonball');
+    const b = this.balls.get(x, y, this.ballKey);
     if (!b) return;
-    b.setTexture('cannonball').setActive(true).setVisible(true).setFlipX(false);
+    b.setTexture(this.ballKey).setActive(true).setVisible(true).setFlipX(false);
     b.body.enable = true;
     b.body.setAllowGravity(false);
     b.body.setCircle(7, 1, 1);
@@ -1728,8 +1734,9 @@ class Cannon {
 // smashes against walls. Stompable (it bursts). Pooled by MainScene.spawnBarrel.
 class Barrel extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y) {
-    super(scene, x, y, 'barrel-roll');
+    super(scene, x, y, themeTex(scene, 'barrel-roll'));   // Stage 7: an avalanche snowball
     this.scene = scene;
+    this.bitsKey = themeTex(scene, 'splinters');
     scene.add.existing(this);
     this.setDepth(3);
     this.dead = true;
@@ -1765,11 +1772,11 @@ class Barrel extends Phaser.Physics.Arcade.Sprite {
     if ((this.dir > 0 && b.blocked.right) || (this.dir < 0 && b.blocked.left)) { this.smash(); return; }
     this.setVelocityX(this.dir * this.speed);
     this.angle += this.dir * this.speed * delta * 0.0044; // rolls without slipping (r = 13 px)
-    if (this.y > seaY) {
+    if (seaY !== null && this.y > seaY) {
       const v = this.scene.cameras.main.worldView;
       if (this.x > v.x && this.x < v.right) { SFX.plop(); this.scene.spawnSplash(this.x); }
       this.retire();
-    } else if (time > this.expireAt) this.retire();
+    } else if (time > this.expireAt || this.y > this.scene.worldH + 64 || this.x < -40 || this.x > this.scene.worldW + 40) this.retire();   // fell into a crevasse / rolled off the world
   }
 
   smash() {
@@ -1779,7 +1786,7 @@ class Barrel extends Phaser.Physics.Arcade.Sprite {
     const v = this.scene.cameras.main.worldView;
     if (this.x > v.x - 32 && this.x < v.right + 32) {
       SFX.crumble();
-      const bits = this.scene.add.image(this.x, this.y, 'splinters').setDepth(4);
+      const bits = this.scene.add.image(this.x, this.y, this.bitsKey).setDepth(4);
       this.scene.tweens.add({ targets: bits, y: this.y - 14, alpha: 0, duration: 380, onComplete: () => bits.destroy() });
     }
     this.retire();
@@ -1797,7 +1804,7 @@ class BarrelChute {
     this.x = x; this.groundY = groundY; this.dir = dir;
     this.period = periodMs; this.phaseMs = phaseMs; this.speed = speed || SHIP.barrelSpeed;
     this.lastT = -1;
-    scene.add.image(x, groundY, 'barrel-chute').setOrigin(0.5, 1).setDepth(-1).setFlipX(dir < 0);
+    scene.add.image(x, groundY, themeTex(scene, 'barrel-chute')).setOrigin(0.5, 1).setDepth(-1).setFlipX(dir < 0);
   }
 
   update(time) {
@@ -2389,6 +2396,308 @@ class FrostYeti extends Phaser.Physics.Arcade.Sprite {
       },
     });
   }
+}
+
+// ---------------------------------------------------------------- Boss: Storm Eagle
+// Stage 7 boss, 6 stomps. Sleeps on its crag until the frog enters the summit
+// arena, then flies above it. Stomps only land while its beak is stuck in the
+// snow after a missed dive. Rotates:
+//   feathers: spreads its wings (flashes red), then fires a fan of 3 ice
+//             feathers at the frog (5 when enraged)
+//   dive:     hovers over the frog with its shadow on the snow (flashes red),
+//             locks on and plunges straight down; sidestep, then stomp it
+//   storm:    climbs and beats its wings (flashes blue): snowballs rain down
+//             over the arena, one right above the frog
+// At 2 HP it enrages: faster flight, shorter warnings, shorter stuck time.
+class StormEagle extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'eagle-2');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.body.setAllowGravity(false);
+    this.setSize(56, 40).setOffset(22, 18);
+    this.feetOff = 20;   // body bottom = y + 20 (offset 18 + height 40 - origin 38)
+    this.setCollideWorldBounds(true);
+    this.setDepth(5);
+    this.minX = minX; this.maxX = maxX; this.triggerX = triggerX;
+    this.maxHealth = 6;
+    this.health = 6;
+    this.dir = -1;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.floorY = y + 40;
+    this.hoverY = y - 160;
+    this.homeY = y;
+    this.stormEndsAt = 0;
+    this.shadow = scene.add.image(x, this.floorY, 'eagle-shadow').setDepth(1).setVisible(false);
+    // ice feathers + falling snowballs share one pool (MainScene hurts the frog on overlap)
+    this.projectiles = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 6; i++) {
+      const o = this.projectiles.create(-200, -200, 'ice-feather');
+      o.kind = 'feather'; o.body.setSize(18, 6).setOffset(4, 2); o.expireAt = 0; o.fallAt = 0; o.pending = false;
+      this.retireProjectile(o);
+    }
+    for (let i = 0; i < 10; i++) {
+      const o = this.projectiles.create(-200, -200, 'snowball');
+      o.kind = 'rock'; o.body.setCircle(7, 2, 2); o.expireAt = 0; o.fallAt = 0; o.pending = false;
+      this.retireProjectile(o);
+    }
+  }
+
+  /** floorY: px of the arena floor top; hoverY: px where it flies between attacks. */
+  setArena(floorY, hoverY) { this.floorY = floorY; this.hoverY = hoverY; this.shadow.y = floorY - 2; }
+
+  get pauseMs() { return [0, 900, 1100, 1300, 1500, 1700, 1900][this.health]; }
+  get windupMs() { return this.enraged ? 450 : 700; }
+  get aimMs() { return this.enraged ? 750 : 1100; }
+  get stuckMs() { return this.enraged ? 1600 : 2300; }
+  get flySpeed() { return this.enraged ? 270 : 200; }
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return this.mode === 'stuck' && !this.isInvulnerable(time); }
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+  face(px) { if (Math.abs(px - this.x) > 4) this.dir = px < this.x ? -1 : 1; }
+
+  retireProjectile(o) {
+    o.setActive(false).setVisible(false);
+    o.body.enable = false;
+    o.pending = false;
+    o.setVelocity(0, 0);
+  }
+
+  shatter(o) {
+    const v = this.scene.cameras.main.worldView;
+    if (o.x > v.x && o.x < v.right) {
+      const bits = this.scene.add.image(o.x, this.floorY - 8, 'splinters-mountain').setDepth(4).setScale(0.6);
+      this.scene.tweens.add({ targets: bits, y: bits.y - 8, alpha: 0, duration: 300, onComplete: () => bits.destroy() });
+    }
+    this.retireProjectile(o);
+  }
+
+  /** Steer toward (tx, ty); true once there. */
+  flyTo(tx, ty, speed) {
+    const dx = tx - this.x, dy = ty - this.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 6) { this.setVelocity(0, 0); return true; }
+    const v = Math.min(speed, d * 5);
+    this.setVelocity((dx / d) * v, (dy / d) * v);
+    return false;
+  }
+
+  flap(time) { this.setTexture(Math.floor(time / 130) % 2 === 0 ? 'eagle-1' : 'eagle-2'); }
+
+  update(time, player) {
+    if (this.dead) return;
+    const shots = this.projectiles.getChildren();
+    for (let i = 0; i < shots.length; i++) {
+      const o = shots[i];
+      if (!o.active) continue;
+      if (o.pending) {
+        if (time >= o.fallAt) {
+          o.pending = false;
+          o.setVisible(true);
+          o.body.enable = true;
+          o.body.reset(o.x, o.y);
+          o.body.setAllowGravity(true);
+          o.body.setGravityY(700);
+        }
+      } else if (o.kind === 'rock' && o.y > this.floorY - 8) this.shatter(o);
+      else if (time > o.expireAt || o.y > this.floorY + 4) this.retireProjectile(o);
+    }
+    this.shadow.setVisible(false);
+
+    switch (this.mode) {
+      case 'sleep':
+        this.setVelocity(0, 0);
+        this.y = this.homeY + Math.sin(time / 400) * 2;
+        this.setTexture('eagle-2');
+        if (player.x > this.triggerX) {
+          SFX.roar();
+          this.scene.cameras.main.shake(300, 0.008);
+          this.setMode('hover', 1600, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'hover': {
+        // keep a few tiles to the side of the frog, high above the snow
+        this.face(player.x);
+        const side = this.x < player.x ? -1 : 1;
+        const tx = Phaser.Math.Clamp(player.x + side * 4 * TILE_SIZE, this.minX, this.maxX);
+        const there = this.flyTo(tx, this.hoverY + Math.sin(time / 300) * 10, this.flySpeed)
+          || Math.abs(tx - this.x) < 3 * TILE_SIZE;
+        this.flap(time);
+        // attack once it's in position (or has been trying for a while)
+        if (time >= this.modeUntil && (there || time >= this.modeUntil + 2500)) this.startAttack(time, player);
+        break;
+      }
+      case 'featherWind':
+        this.setVelocity(0, 0); this.face(player.x);
+        this.setTexture('eagle-spread');
+        if (time >= this.modeUntil) { this.fireFeathers(time, player); this.setMode('hover', this.pauseMs, time); }
+        break;
+      case 'diveAim': {
+        // track the frog from above; the shadow shows where it will land
+        const tx = Phaser.Math.Clamp(player.x, this.minX, this.maxX);
+        this.flyTo(tx, this.hoverY - TILE_SIZE, this.flySpeed * 1.5);
+        this.flap(time);
+        this.shadow.setVisible(true).setPosition(this.x, this.floorY - 2).setAlpha(Math.floor(time / 90) % 2 ? 1 : 0.5);
+        if (time >= this.modeUntil) {
+          this.mode = 'dive';
+          this.setVelocity(0, 780);
+          SFX.whistle();
+        }
+        break;
+      }
+      case 'dive':
+        this.setVelocityX(0);
+        this.setTexture('eagle-dive');
+        this.shadow.setVisible(true).setPosition(this.x, this.floorY - 2).setAlpha(1);
+        if (this.body.blocked.down || this.y + this.feetOff >= this.floorY - 1) {
+          this.setVelocity(0, 0);
+          this.body.reset(this.x, this.floorY - this.feetOff);
+          SFX.crush();
+          this.scene.cameras.main.shake(250, 0.01);
+          const v = this.scene.cameras.main.worldView;
+          if (this.x > v.x && this.x < v.right) {
+            const puff = this.scene.add.image(this.x, this.floorY - 10, 'splinters-mountain').setDepth(6).setScale(1.6);
+            this.scene.tweens.add({ targets: puff, y: puff.y - 16, alpha: 0, scale: 2.2, duration: 500, onComplete: () => puff.destroy() });
+          }
+          this.setMode('stuck', this.stuckMs, time);
+        }
+        break;
+      case 'stuck':
+        this.setVelocity(0, 0);
+        this.setTexture('eagle-stuck');
+        if (time >= this.modeUntil) { SFX.jump(); this.face(player.x); this.setMode('hover', this.pauseMs, time); }
+        break;
+      case 'stormWind':
+        this.flyTo((this.minX + this.maxX) / 2, this.hoverY - TILE_SIZE, this.flySpeed);
+        this.setTexture(Math.floor(time / 70) % 2 === 0 ? 'eagle-1' : 'eagle-spread');
+        if (time >= this.modeUntil) { this.dropStorm(time, player); this.mode = 'storm'; }
+        break;
+      case 'storm':
+        this.setVelocity(0, 0);
+        this.flap(time);
+        if (time >= this.stormEndsAt) this.setMode('hover', this.pauseMs, time);
+        break;
+      default:
+        break;
+    }
+
+    this.setFlipX(this.dir < 0);
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if (this.mode === 'featherWind' || this.mode === 'diveAim') {
+      if (Math.floor(time / 90) % 2) this.setTint(0xff7050); else this.clearTint();
+    } else if (this.mode === 'stormWind') {
+      if (Math.floor(time / 90) % 2) this.setTint(0x60d0ff); else this.clearTint();
+    } else if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a);
+    else this.clearTint();
+    this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  startAttack(time, player) {
+    const kind = ['feathers', 'dive', 'storm', 'dive'][this.attackIndex % 4];
+    this.attackIndex += 1;
+    this.face(player.x);
+    if (kind === 'feathers') { SFX.cast(); this.setMode('featherWind', this.windupMs, time); }
+    else if (kind === 'dive') { SFX.roar(); this.setMode('diveAim', this.aimMs, time); }
+    else { SFX.gust(); this.setMode('stormWind', this.windupMs + 500, time); }
+  }
+
+  fireFeathers(time, player) {
+    const n = this.enraged ? 5 : 3;
+    const sx = this.x + this.dir * 30, sy = this.y + 6;
+    const base = Math.atan2(player.y - sy, player.x - sx);
+    let k = 0;
+    const list = this.projectiles.getChildren();
+    for (let i = 0; i < list.length && k < n; i++) {
+      const o = list[i];
+      if (o.kind !== 'feather' || o.active) continue;
+      const a = base + (k - (n - 1) / 2) * 0.2;
+      o.setActive(true).setVisible(true).setRotation(a);
+      o.body.enable = true;
+      o.body.setAllowGravity(false);
+      o.body.reset(sx, sy);
+      o.setVelocity(Math.cos(a) * 300, Math.sin(a) * 300);
+      o.expireAt = time + 3500;
+      k++;
+    }
+    SFX.shoot();
+  }
+
+  dropStorm(time, player) {
+    const n = this.enraged ? 8 : 6;
+    const span = this.maxX - this.minX;
+    const topY = this.hoverY - 3 * TILE_SIZE;
+    let k = 0;
+    const list = this.projectiles.getChildren();
+    for (let i = 0; i < list.length && k < n; i++) {
+      const o = list[i];
+      if (o.kind !== 'rock' || o.active) continue;
+      let x = k === 0 ? player.x : this.minX + ((k - 0.5 + Math.random() * 0.8) / (n - 1)) * span;
+      x = Phaser.Math.Clamp(x, this.minX - 20, this.maxX + 20);
+      o.setActive(true).setVisible(false).setRotation(0);
+      o.body.enable = false;
+      o.setPosition(x, topY);
+      o.pending = true;
+      o.fallAt = time + k * 160;
+      o.expireAt = time + 6000;
+      k++;
+    }
+    this.stormEndsAt = time + n * 160 + 900;
+    this.scene.cameras.main.shake(400, 0.005);
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    // pulls free and takes off again
+    this.setMode('hover', 900, time);
+    this.setVelocity(0, -220);
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.shadow.destroy();
+    this.projectiles.getChildren().forEach((o) => this.retireProjectile(o));
+    this.clearTint();
+    this.setAlpha(1).setTexture('eagle-stuck');
+    SFX.gameover();
+    this.scene.tweens.add({
+      targets: this, scaleY: 0.2, scaleX: 1.3, y: this.y + 30, alpha: 0, duration: 900, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- mountain decor helper (cell coords)
+// pine / pine-small / rock-snow / snowman / sign-ski / flag-summit, standing on the cell's floor
+function spawnMountainDecor(scene, type, col, row) {
+  const img = scene.add.image(col * TILE_SIZE + 16, (row + 1) * TILE_SIZE + 3, type).setOrigin(0.5, 1).setDepth(-2);
+  if (type === 'flag-summit') scene.tweens.add({ targets: img, scaleX: { from: 1, to: 0.92 }, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  return img;
 }
 
 // ---------------------------------------------------------------- ice cave decor helper (cell coords)

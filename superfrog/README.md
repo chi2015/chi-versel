@@ -75,6 +75,12 @@ src/
                          penguin/snow golem/ice bat, Frost Yeti + snowball/icicle
   level6.js             Stage 6 level DATA (6-1 … 6-3 via the Stage 3 maze
                          generator with theme 'ice', hand-built 6-4)
+  textures-mountain.js  Stage 7 art: mountain tiles (+ "tileset-mountain"), sky,
+                         snowy peaks, pine ridge, falling snow, snow cannon,
+                         avalanche snowballs, cornices, chairlift, goat/hare/owl,
+                         pines/snowman/signs, Storm Eagle + ice feathers
+  level7.js             Stage 7 level DATA (7-1 … 7-4), built on Stage 2's
+                         height-map builder with theme 'mountain'
   level.js              Level DATA ONLY (no Phaser calls): builds a smooth
                          walkable height-map, carves the cave shafts/tunnel,
                          and returns a tile grid + entity spawn list — the
@@ -88,7 +94,9 @@ src/
                          Stage 4: MovingPlatform, LilyPad, Fish, CrocKing + river decor;
                          Stage 5: Pirate, Cannon, Barrel, BarrelChute, Bouncer,
                          CaptainBarnacle + ship decor;
-                         Stage 6: FrostYeti + ice decor (traps/Mummy re-skinned)
+                         Stage 6: FrostYeti + ice decor (traps/Mummy re-skinned);
+                         Stage 7: StormEagle + mountain decor (Cannon/Barrel/
+                         GustZone re-skinned, Pirate charge reused for the goat)
   HUD.js                 Top-left hearts + score display
   TouchControls.js       On-screen mobile buttons
   BootScene.js            Generates all textures, then starts MainScene
@@ -390,8 +398,53 @@ snowballs → ground pound → frost breath → ground pound:
    Get up onto a low ledge.
 
 At 2 HP it enrages: shorter warnings (0.7 s → 0.45 s), more icicles that fall
-sooner, and a shorter freeze (2.3 s → 1.6 s). 6-4 is the last level: after it,
-the button on the completion screen goes back to the main menu.
+sooner, and a shorter freeze (2.3 s → 1.6 s).
+
+## Stage 7 — Snowy Mountain (levels 7-1 … 7-4)
+
+Outdoor levels again, climbing a snowy mountain under falling snow (`level7.js`,
+art in `textures-mountain.js`). Crevasses are bottomless. **No treasures on
+this stage:** coins, fruit and mushrooms only.
+
+| Level | Cols | New in this level |
+|---|---|---|
+| 7-1 Snowy Foothills | 200 | icy patches, snow hares, snowy owls, a cornice bridge, crevasses under a snow cannon, the first chairlift, a mountain goat |
+| 7-2 Glacier Pass | 230 | 3-wide crevasses, a long crumbling cornice bridge, blizzards over crevasses, a granite tunnel under a snow cannon's line of fire, more goats |
+| 7-3 Avalanche Ridge | 250 | a long climb: avalanche heaps roll snowballs down the ramps, crossfire from two snow cannons, everything combined |
+| 7-4 Storm Eagle | 100 | short run-up, then the boss (6 stomps) |
+
+### Mountain mechanics
+- **Icy patch** (blue glaze): slippery, the same as the Stage 6 ice floors
+  (`ICE` in `constants.js`).
+- **Snow cornice:** a packed-snow block over a crevasse that cracks and falls
+  shortly after you step on it (Stage 2 crumbling blocks).
+- **Blizzard:** a gust zone that whitens the air and pushes you back
+  (Stage 2 gusts).
+- **Snow cannon:** its light blinks, then it fires a packed snowball level
+  along the ground. Jump it (Stage 5 cannons).
+- **Avalanche heap:** at the top of a ramp, it rolls a snowball down at you
+  every few seconds. Jump it or stomp it (+100). Snowballs fall into
+  crevasses (Stage 5 barrel chutes).
+- **Chairlift:** a seat hanging from a cable glides back and forth across a
+  wide crevasse and carries you. Coins hang above its path.
+- **Mountain goats** charge when you're close on their level. **Snow hares**
+  dash about fast. **Snowy owls** are re-skinned flyers.
+
+### Boss: Storm Eagle (7-4)
+It sleeps on a crag at the far end of the summit and wakes when you enter. It
+takes **6 stomps**, and stomps only land while its **beak is stuck in the
+snow**. It hovers above the summit and cycles feathers → dive → storm → dive:
+1. **Feathers:** spreads its wings (flashing red), then fires a fan of 3 ice
+   feathers at you (5 when enraged). Keep moving.
+2. **Dive:** flies over you with its shadow on the snow (flashing red), locks
+   on and plunges straight down. Step out from under the shadow; its beak sticks
+   in the snow for 2.3 s. Stomp it.
+3. **Storm:** climbs and beats its wings (flashing blue), and snowballs rain
+   down over the summit (one right above you).
+
+At 2 HP it enrages: faster flight, shorter warnings, more feathers and
+snowballs, and a shorter stuck time (2.3 s → 1.6 s). 7-4 is the last level:
+after it, the button on the completion screen goes back to the main menu.
 
 ### Cheat codes
 | Level | Code |
@@ -419,6 +472,10 @@ the button on the completion screen goes back to the main menu.
 | 6-2 | 7024 |
 | 6-3 | 4669 |
 | 6-4 | 9137 |
+| 7-1 | 2604 |
+| 7-2 | 8851 |
+| 7-3 | 5317 |
+| 7-4 | 7492 |
 
 ## Technical notes
 

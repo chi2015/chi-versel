@@ -660,7 +660,7 @@ function buildLevel1_4() {
   return { cols, rows, tileSize: TILE_SIZE, grid, surfaceRow, entities, number: '1-4', title: 'King Beetle' };
 }
 
-// Stage 2-6 builders live in level2.js … level6.js (loaded before this file).
+// Stage 2-7 builders live in level2.js … level7.js (loaded before this file).
 const LEVEL_BUILDERS = [
   buildLevel1_1, buildLevel1_2, buildLevel1_3, buildLevel1_4,
   buildLevel2_1, buildLevel2_2, buildLevel2_3, buildLevel2_4,
@@ -668,11 +668,13 @@ const LEVEL_BUILDERS = [
   buildLevel4_1, buildLevel4_2, buildLevel4_3, buildLevel4_4,
   buildLevel5_1, buildLevel5_2, buildLevel5_3, buildLevel5_4,
   buildLevel6_1, buildLevel6_2, buildLevel6_3, buildLevel6_4,
+  buildLevel7_1, buildLevel7_2, buildLevel7_3, buildLevel7_4,
 ];
 const LEVEL_NUMBERS = [
   '1-1', '1-2', '1-3', '1-4', '2-1', '2-2', '2-3', '2-4', '3-1', '3-2', '3-3', '3-4',
   '4-1', '4-2', '4-3', '4-4', '5-1', '5-2', '5-3', '5-4',
   '6-1', '6-2', '6-3', '6-4',
+  '7-1', '7-2', '7-3', '7-4',
 ]; // same order as LEVEL_BUILDERS
 
 // 4-digit cheat codes entered on the start screen to jump straight to a level.
@@ -701,6 +703,10 @@ const LEVEL_CHEAT_CODES = {
   '6-2': '7024',
   '6-3': '4669',
   '6-4': '9137',
+  '7-1': '2604',
+  '7-2': '8851',
+  '7-3': '5317',
+  '7-4': '7492',
 };
 
 /** Level index for a cheat code, or -1 if the code is wrong. */
