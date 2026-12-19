@@ -10,6 +10,7 @@ main: remove consoles, refactoring
 const express = require('express')
 const bodyParser = require('body-parser')
 const path = require('path')
+const fs = require('fs')
 //const PORT = 3000 /* for local */
 const PORT = process.env.PORT || 5000
 
@@ -22,11 +23,35 @@ const formidable = require('formidable')
 
 require('ejs')
 
-const COVER_UPLOAD_TIMEOUT_MS = 25000
+// Together these must stay under the 60 s the albums app waits for an answer.
+const CPANEL_UPLOAD_TIMEOUT_MS = 15000
+const FTP_UPLOAD_TIMEOUT_MS = 25000
+
+// Uploads a cover through cPanel's API. Everything goes over one HTTPS connection, unlike FTP,
+// whose separate data connection can leave Vercel from a different IP address and be refused.
+const uploadCoverCpanel = async (filepath, name) => {
+	const form = new FormData()
+	form.append('dir', 'public_html/albums-covers')
+	form.append('file-1', new Blob([await fs.promises.readFile(filepath)]), name)
+	const response = await fetch('https://gator4255.hostgator.com:2083/execute/Fileman/upload_files', {
+		method: 'POST',
+		headers: { Authorization: `Basic ${Buffer.from(`chitwofo:${process.env.HOSTGATOR_PWAD}`).toString('base64')}` },
+		body: form,
+		signal: AbortSignal.timeout(CPANEL_UPLOAD_TIMEOUT_MS)
+	})
+	// A rejected login can come back as an HTML page with status 200.
+	const result = await response.json().catch(() => null)
+	if (!result) throw new Error(`login refused or unexpected answer (HTTP ${response.status})`)
+	const { status, data, errors } = result
+	if (status !== 1 || !data || data.succeeded !== 1) {
+		const upload = data && data.uploads && data.uploads[0]
+		throw new Error((errors && errors.join(' ')) || (upload && upload.reason) || `refused (HTTP ${response.status})`)
+	}
+}
 
 // Uploads a cover over FTP and calls cb(err) exactly once. The time limit is needed because
 // the ftp package waits forever if the host stops answering in the middle of a transfer.
-const uploadCover = (filepath, name, cb) => {
+const uploadCoverFtp = (filepath, name, cb) => {
 	const Ftp = require('ftp')
 	const ftpClient = new Ftp()
 	let step = 'connecting to the file host'
@@ -39,7 +64,7 @@ const uploadCover = (filepath, name, cb) => {
 		else ftpClient.end()
 		cb(err)
 	}
-	const timer = setTimeout(() => finish(new Error(`timed out while ${step}`)), COVER_UPLOAD_TIMEOUT_MS)
+	const timer = setTimeout(() => finish(new Error(`timed out while ${step}`)), FTP_UPLOAD_TIMEOUT_MS)
 	// Stays attached after finishing: an 'error' event without a listener crashes the process.
 	ftpClient.on('error', finish)
 	ftpClient.on('close', () => finish(new Error(`connection closed while ${step}`)))
@@ -51,6 +76,15 @@ const uploadCover = (filepath, name, cb) => {
 		host: 'gator4255.hostgator.com',
 		user: 'chitwofo',
 		password: process.env.HOSTGATOR_PWAD
+	})
+}
+
+const uploadCover = (filepath, name, cb) => {
+	uploadCoverCpanel(filepath, name).then(() => cb(), cpanelErr => {
+		console.log('cPanel upload failed, trying FTP', cpanelErr)
+		uploadCoverFtp(filepath, name, ftpErr => {
+			cb(ftpErr && new Error(`cPanel: ${cpanelErr.message}; FTP: ${ftpErr.message}`))
+		})
 	})
 }
 
