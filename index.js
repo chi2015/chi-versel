@@ -22,6 +22,38 @@ const formidable = require('formidable')
 
 require('ejs')
 
+const COVER_UPLOAD_TIMEOUT_MS = 25000
+
+// Uploads a cover over FTP and calls cb(err) exactly once. The time limit is needed because
+// the ftp package waits forever if the host stops answering in the middle of a transfer.
+const uploadCover = (filepath, name, cb) => {
+	const Ftp = require('ftp')
+	const ftpClient = new Ftp()
+	let step = 'connecting to the file host'
+	let finished = false
+	const finish = err => {
+		if (finished) return
+		finished = true
+		clearTimeout(timer)
+		if (err) ftpClient.destroy()
+		else ftpClient.end()
+		cb(err)
+	}
+	const timer = setTimeout(() => finish(new Error(`timed out while ${step}`)), COVER_UPLOAD_TIMEOUT_MS)
+	// Stays attached after finishing: an 'error' event without a listener crashes the process.
+	ftpClient.on('error', finish)
+	ftpClient.on('close', () => finish(new Error(`connection closed while ${step}`)))
+	ftpClient.on('ready', () => {
+		step = 'sending the cover'
+		ftpClient.put(filepath, `/public_html/albums-covers/${name}`, finish)
+	})
+	ftpClient.connect({
+		host: 'gator4255.hostgator.com',
+		user: 'chitwofo',
+		password: process.env.HOSTGATOR_PWAD
+	})
+}
+
 const app = express()
   .use(express.static(path.join(__dirname, 'public')))
   .use(bodyParser.urlencoded({ extended: false }))
@@ -120,28 +152,17 @@ const app = express()
   					const { cover } = files
   					console.log('cover', cover)
   					if (cover) {
-  						const Ftp = require('ftp')
-  						const ftpClient = new Ftp()
-  						ftpClient.on('ready', () => {
-  							console.log('put file')
-  							coverFile = `${year}_${month}_${Date.now()}`
-  							ftpClient.put(cover.filepath, `/public_html/albums-covers/${coverFile}`, (err, list) => {
-  								console.log('put file cbk')
-  								ftpClient.end()
-  								if (err) {
-  								    console.log('error uploading file', err)
-  								    con.end()
-  									res.end(JSON.stringify({ error: 'Error uploading file' }))
-  									return
-  								}
-  								updateDB()
-  							})
+  						const coverName = `${year}_${month}_${Date.now()}`
+  						uploadCover(cover.filepath, coverName, err => {
+  							if (err) {
+  								console.log('error uploading file', err)
+  								con.end()
+  								res.end(JSON.stringify({ error: `Error uploading file: ${err.message}` }))
+  								return
+  							}
+  							coverFile = coverName
+  							updateDB()
   						})
-  						ftpClient.connect( {
-							host: 'gator4255.hostgator.com',
-							user: 'chitwofo',
-							password: process.env.HOSTGATOR_PWAD, 
-						} )
   					} else updateDB()
   					break
   				case 'delete':
