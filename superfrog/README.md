@@ -81,6 +81,13 @@ src/
                          pines/snowman/signs, Storm Eagle + ice feathers
   level7.js             Stage 7 level DATA (7-1 … 7-4), built on Stage 2's
                          height-map builder with theme 'mountain'
+  textures-castle.js    Stage 8 art: castle tiles (+ "tileset-castle"), inner
+                         wall, night sky/moon, windows/banners/crates/flag,
+                         arrow slits, spiked weights, rotten planks, chain lift,
+                         pendulum blade, knight/ghost, goblet, Iron Knight
+  level8.js             Stage 8 level DATA (8-1 … 8-4): towers stacked from
+                         6-row room templates, parsed by the Stage 3 map parser
+                         with theme 'castle'
   level.js              Level DATA ONLY (no Phaser calls): builds a smooth
                          walkable height-map, carves the cave shafts/tunnel,
                          and returns a tile grid + entity spawn list — the
@@ -96,7 +103,9 @@ src/
                          CaptainBarnacle + ship decor;
                          Stage 6: FrostYeti + ice decor (traps/Mummy re-skinned);
                          Stage 7: StormEagle + mountain decor (Cannon/Barrel/
-                         GustZone re-skinned, Pirate charge reused for the goat)
+                         GustZone re-skinned, Pirate charge reused for the goat);
+                         Stage 8: Pendulum, IronKnight + castle decor (traps,
+                         Mummy/Crawler/Flyer re-skinned, MovingPlatform 'lift' mode)
   HUD.js                 Top-left hearts + score display
   TouchControls.js       On-screen mobile buttons
   BootScene.js            Generates all textures, then starts MainScene
@@ -443,8 +452,59 @@ snow**. It hovers above the summit and cycles feathers → dive → storm → di
    down over the summit (one right above you).
 
 At 2 HP it enrages: faster flight, shorter warnings, more feathers and
-snowballs, and a shorter stuck time (2.3 s → 1.6 s). 7-4 is the last level:
-after it, the button on the completion screen goes back to the main menu.
+snowballs, and a shorter stuck time (2.3 s → 1.6 s).
+
+## Stage 8 — Castle Tower (levels 8-1 … 8-4)
+
+Each level is one tower, exactly one screen wide (30 columns), climbed from
+the bottom to the roof: the camera only scrolls up and down, and the route
+only ever goes **up** (`level8.js`, art in `textures-castle.js`). Treasures
+are back: gems, gold crowns and the new **golden goblet** (2500).
+
+A tower is a stack of 6-row storeys, each drawn from a library of room
+templates (`TOWER_ROOMS`). Every template has its way up on one side and is
+entered from the other; every second storey is mirrored, so the climb
+zigzags and each storey has to be crossed. The roof holds the exit door
+under a night sky.
+
+| Level | Storeys | Rooms |
+|---|---|---|
+| 8-1 Castle Tower | 10 | ladder halls, ledge stairs, wooden beams, a chain lift, spiked weights, a secret closet, pendulum blades |
+| 8-2 Hall of Arrows | 14 | adds arrow slits, crossfire, rotten planks over spikes, a knight's gallery, wooden stepping ledges |
+| 8-3 King's Spire | 18 | everything, closer together; a gold crown in the secret closet |
+| 8-4 Iron Knight | 5 | a short climb, then the boss on the roof (6 stomps) |
+
+### Castle mechanics
+- **Wooden floors and beams** are one-way: jump up through them from below.
+  Stone floors have a ladder hatch or a hole.
+- **Chain lift:** a platform on two chains waits at the bottom, rises one
+  storey through a hole in the floor, waits at the top and goes down again.
+- **Pendulum blade:** swings across the floor from a pivot under the ceiling.
+  Run under it when it swings away.
+- **Arrow slits** (Stage 3 dart traps): one sweeps the floor, a second one in
+  some rooms fires at head height over the ledges.
+- **Spiked iron weights** (Stage 3 crushers) drop from the ceiling.
+- **Rotten planks** (crumbling blocks) over spike floors: keep moving.
+- **Secret closet:** one wall is fake brick (it fades when you are close);
+  a goblet and a gem wait inside.
+- **Knights** chase you when you're close on their level; **rats** scurry;
+  **ghosts** drift across the room.
+
+### Boss: Iron Knight (8-4)
+It stands guard on the roof and wakes when you climb out of the hatch. It
+takes **6 stomps**, but its **spiked helmet hurts** while it is on guard:
+stomps only land while it is **dazed** (visor up, stars). It walks at you,
+then cycles charge → axes → charge → slam:
+1. **Charge:** lowers its lance (flashing red), then charges straight across
+   the roof. Jump onto a ledge; it crashes into the parapet and is dazed for
+   2.4 s. Stomp it.
+2. **Axes:** throws 2 spinning axes in arcs at you (3 when enraged).
+3. **Slam:** leaps at you and slams the roof: a shockwave runs along the roof
+   each way (jump it), and it is dazed for a moment.
+
+At 2 HP it enrages: faster walk and charge, shorter warnings, a third axe and
+shorter dazes (2.4 s → 1.7 s). 8-4 is the last level: after it, the button
+on the completion screen goes back to the main menu.
 
 ### Cheat codes
 | Level | Code |
@@ -476,6 +536,10 @@ after it, the button on the completion screen goes back to the main menu.
 | 7-2 | 8851 |
 | 7-3 | 5317 |
 | 7-4 | 7492 |
+| 8-1 | 6830 |
+| 8-2 | 1257 |
+| 8-3 | 9046 |
+| 8-4 | 3718 |
 
 ## Technical notes
 

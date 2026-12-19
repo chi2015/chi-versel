@@ -1230,6 +1230,20 @@ class MovingPlatform extends Phaser.Physics.Arcade.Image {
       if (Math.abs(this.y - (this.baseY + Math.sin(time * w + this.phase) * this.amp)) > 6) {
         this.body.reset(this.x, this.baseY + Math.sin(time * w + this.phase) * this.amp);
       }
+    } else if (this.mode === 'lift') {
+      // Stage 8 chain lift: waits at the bottom, eases up, waits at the top, eases down.
+      // Velocity is the derivative of the position, so riders move with it smoothly.
+      const P = this.periodMs, dwell = this.dwellMs, move = P / 2 - dwell;
+      const t = (time + this.phaseMs) % P;
+      let u = 0, du = 0;   // u: 0 = bottom stop, 1 = top stop; du per ms
+      if (t < dwell) { u = 0; } else if (t < dwell + move) {
+        const k = (t - dwell) / move; u = k * k * (3 - 2 * k); du = (6 * k * (1 - k)) / move;
+      } else if (t < 2 * dwell + move) { u = 1; } else {
+        const k = (t - 2 * dwell - move) / move; u = 1 - k * k * (3 - 2 * k); du = (-6 * k * (1 - k)) / move;
+      }
+      const y = this.bottomY - u * this.travel;
+      this.setVelocityY(-du * this.travel * 1000);
+      if (Math.abs(this.y - y) > 3) this.body.reset(this.x, y);
     } else if (this.mode === 'drift') {
       this.setVelocityX(this.speed);
       const end = this.speed > 0 ? this.maxX : this.minX;
@@ -2692,6 +2706,336 @@ class StormEagle extends Phaser.Physics.Arcade.Sprite {
   }
 }
 
+// ============================================================================
+// Stage 8 (castle tower) entities
+// ============================================================================
+
+// ---------------------------------------------------------------- Pendulum blade
+// An axe blade on an iron rod, hung from a pivot just under the ceiling. It
+// swings ±60° across the floor (2.4 s per swing back and forth); at the bottom
+// of its arc the blade sweeps through anything standing there. No physics body:
+// MainScene asks hurts(playerBody) each frame.
+class Pendulum {
+  constructor(scene, x, y, phase) {
+    this.scene = scene;
+    this.x0 = x; this.y0 = y;
+    this.len = TILE_SIZE * 3.5;
+    this.amp = 1.05;
+    this.period = 2400;
+    this.phase = phase;
+    this.sa = 0; this.ca = 1;
+    scene.add.image(x, y - 10, 'pendulum-mount').setDepth(3);
+    this.rod = scene.add.tileSprite(x, y - 4, 6, this.len, 'pendulum-rod').setOrigin(0.5, 0).setDepth(2);
+    this.blade = scene.add.image(x, y + this.len, 'pendulum-blade').setOrigin(0.5, 6 / 30).setDepth(3);
+  }
+
+  update(time) {
+    const a = Math.sin((time / this.period) * Math.PI * 2 + this.phase) * this.amp;
+    this.sa = Math.sin(a); this.ca = Math.cos(a);
+    this.rod.setRotation(-a);
+    this.blade.setPosition(this.x0 + this.sa * this.len, this.y0 + this.ca * this.len).setRotation(-a);
+  }
+
+  /** Does the blade's edge touch this body? (circle around the cutting edge vs the body box) */
+  hurts(body) {
+    const r = this.len + 14;
+    const cx = this.x0 + this.sa * r, cy = this.y0 + this.ca * r;
+    const nx = Math.max(body.left, Math.min(cx, body.right)), ny = Math.max(body.top, Math.min(cy, body.bottom));
+    const dx = cx - nx, dy = cy - ny;
+    return dx * dx + dy * dy < 16 * 16;
+  }
+
+  get x() { return this.x0 + this.sa * this.len; }
+}
+
+// ---------------------------------------------------------------- Boss: Iron Knight
+// Stage 8 boss, 6 stomps, on the tower roof between two parapet walls. Its
+// spiked helmet hurts if you land on it — it can only be stomped while DAZED.
+// Loops walk -> attack, attacks rotate:
+//   charge: lowers its lance (red flash), then charges straight across the
+//           roof; dodge onto a ledge and it crashes into the parapet, dazed
+//   axes:   throws 2 spinning axes in arcs at the frog (3 when enraged)
+//   slam:   leaps at the frog; landing sends a shockwave along the roof each
+//           way (jump it) and leaves it dazed for a moment
+// At 2 HP it enrages: faster walk/charge, shorter windups and dazes.
+class IronKnight extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'iknight-1');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setSize(36, 58).setOffset(22, 24);
+    this.body.setGravityY(PHYSICS.gravityDown);
+    this.setCollideWorldBounds(true);
+    this.setDepth(5);
+    this.minX = minX; this.maxX = maxX; this.triggerX = triggerX;
+    this.triggerY = -1;
+    this.floorY = y + 48;
+    this.maxHealth = 6;
+    this.health = 6;
+    this.dir = -1;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.leftGround = false;
+    this.lastPuff = 0;
+    this.stars = scene.add.image(x, y - 50, 'dizzy-stars').setDepth(6).setVisible(false);
+    // thrown axes + slam shockwaves share one pool (MainScene hurts the frog on overlap)
+    this.projectiles = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 4; i++) {
+      const o = this.projectiles.create(-200, -200, 'thrown-axe');
+      o.kind = 'axe'; o.body.setCircle(9, 3, 3); o.expireAt = 0; o.spin = 0;
+      this.retireProjectile(o);
+    }
+    for (let i = 0; i < 4; i++) {
+      const o = this.projectiles.create(-200, -200, 'shockwave');
+      o.kind = 'wave'; o.body.setSize(26, 14).setOffset(5, 8); o.expireAt = 0; o.spin = 0;
+      this.retireProjectile(o);
+    }
+  }
+
+  /** floorY: px of the roof's top surface. */
+  setArena(floorY) { this.floorY = floorY; }
+  /** Wakes up once the frog climbs above this y (onto the roof). */
+  setTriggerY(y) { this.triggerY = y; }
+
+  get pauseMs() { return [0, 900, 1100, 1300, 1500, 1700, 1900][this.health]; }
+  get windupMs() { return this.enraged ? 450 : 700; }
+  get dazedMs() { return this.enraged ? 1700 : 2400; }
+  get walkSpeed() { return this.enraged ? 95 : 60; }
+  get chargeSpeed() { return this.enraged ? 430 : 360; }
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return this.mode === 'dazed' && !this.isInvulnerable(time); }
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+  face(px) { if (Math.abs(px - this.x) > 4) this.dir = px < this.x ? -1 : 1; }
+
+  retireProjectile(o) {
+    o.setActive(false).setVisible(false);
+    o.body.enable = false;
+    o.setVelocity(0, 0);
+  }
+
+  puff(x, y, scale) {
+    const v = this.scene.cameras.main.worldView;
+    if (x < v.x - 40 || x > v.right + 40 || y < v.y - 40 || y > v.bottom + 40) return;
+    const img = this.scene.add.image(x, y, 'stone-dust').setDepth(6).setScale(scale);
+    this.scene.tweens.add({ targets: img, y: y - 14, alpha: 0, scale: scale * 1.4, duration: 450, onComplete: () => img.destroy() });
+  }
+
+  update(time, player) {
+    if (this.dead) return;
+    const dt = this.scene.game.loop.delta / 1000;
+    const shots = this.projectiles.getChildren();
+    for (let i = 0; i < shots.length; i++) {
+      const o = shots[i];
+      if (!o.active) continue;
+      if (o.kind === 'axe') {
+        o.rotation += o.spin * dt;
+        if (o.y > this.floorY - 8) { this.puff(o.x, this.floorY - 6, 0.5); this.retireProjectile(o); continue; }
+      }
+      if (time > o.expireAt || o.x < this.minX - 60 || o.x > this.maxX + 60) this.retireProjectile(o);
+    }
+    this.stars.setVisible(false);
+    const grounded = this.body.blocked.down;
+
+    switch (this.mode) {
+      case 'sleep':
+        this.setVelocityX(0);
+        this.setTexture('iknight-1');
+        if (player.alive && player.y < this.triggerY) {
+          SFX.roar();
+          this.scene.cameras.main.shake(300, 0.008);
+          this.face(player.x);
+          this.setMode('walk', 1800, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'walk':
+        this.face(player.x);
+        this.setVelocityX(Math.abs(player.x - this.x) > 20 ? this.walkSpeed * this.dir : 0);
+        this.setTexture(Math.floor(time / 200) % 2 === 0 ? 'iknight-1' : 'iknight-2');
+        if (time >= this.modeUntil && grounded) this.startAttack(time, player);
+        break;
+      case 'chargeWind':
+        this.setVelocityX(0);
+        this.setTexture('iknight-wind');
+        if (Math.floor(time / 120) !== this.lastPuff) { this.lastPuff = Math.floor(time / 120); this.puff(this.x - this.dir * 18, this.floorY - 6, 0.5); }
+        if (time >= this.modeUntil) { this.mode = 'charge'; SFX.whistle(); }
+        break;
+      case 'charge': {
+        this.setVelocityX(this.chargeSpeed * this.dir);
+        this.setTexture('iknight-charge');
+        const hitWall = (this.dir < 0 && (this.body.blocked.left || this.x <= this.minX - 12))
+          || (this.dir > 0 && (this.body.blocked.right || this.x >= this.maxX + 12));
+        if (hitWall) {
+          this.setVelocityX(-this.dir * 60);
+          SFX.crush();
+          this.scene.cameras.main.shake(300, 0.012);
+          this.puff(this.x + this.dir * 24, this.y - 10, 1.4);
+          this.setMode('dazed', this.dazedMs, time);
+        }
+        break;
+      }
+      case 'axesWind':
+        this.setVelocityX(0); this.face(player.x);
+        this.setTexture('iknight-throw');
+        if (time >= this.modeUntil) { this.throwAxes(time, player); this.setMode('walk', this.pauseMs, time); }
+        break;
+      case 'slamWind':
+        this.setVelocityX(0);
+        this.setTexture('iknight-wind');
+        if (time >= this.modeUntil) {
+          this.face(player.x);
+          const vx = Phaser.Math.Clamp((player.x - this.x) / 0.68, -330, 330);
+          this.setVelocity(vx, -640);
+          this.leftGround = false;
+          this.mode = 'air';
+          this.modeUntil = time + 2500;
+          SFX.jump();
+        }
+        break;
+      case 'air':
+        this.setTexture('iknight-air');
+        if (!grounded) this.leftGround = true;
+        if ((this.leftGround && grounded) || time >= this.modeUntil) {
+          this.setVelocityX(0);
+          SFX.crush();
+          this.scene.cameras.main.shake(350, 0.012);
+          this.puff(this.x, this.floorY - 8, 1.6);
+          this.launchWaves(time);
+          this.setMode('dazed', this.enraged ? 800 : 1100, time);
+        }
+        break;
+      case 'dazed':
+        if (grounded) this.setVelocityX(0);
+        this.setTexture('iknight-dazed');
+        this.stars.setVisible(true).setPosition(this.x + Math.sin(time / 120) * 4, this.y - 40);
+        if (time >= this.modeUntil) { SFX.blip(); this.face(player.x); this.setMode('walk', this.pauseMs, time); }
+        break;
+      default:
+        break;
+    }
+
+    this.setFlipX(this.dir < 0);
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if (this.mode === 'chargeWind' || this.mode === 'slamWind' || this.mode === 'axesWind') {
+      if (Math.floor(time / 90) % 2) this.setTint(0xff7050); else this.clearTint();
+    } else if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a);
+    else this.clearTint();
+    this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  startAttack(time, player) {
+    const kind = ['charge', 'axes', 'charge', 'slam'][this.attackIndex % 4];
+    this.attackIndex += 1;
+    this.face(player.x);
+    if (kind === 'charge') { SFX.roar(); this.setMode('chargeWind', this.windupMs, time); }
+    else if (kind === 'axes') { SFX.cast(); this.setMode('axesWind', this.enraged ? 420 : 600, time); }
+    else { SFX.rumble(); this.setMode('slamWind', this.enraged ? 380 : 550, time); }
+  }
+
+  throwAxes(time, player) {
+    const n = this.enraged ? 3 : 2;
+    const sx = this.x + this.dir * 14, sy = this.y - 30;
+    const t = 0.9, g = 900;
+    let k = 0;
+    const list = this.projectiles.getChildren();
+    for (let i = 0; i < list.length && k < n; i++) {
+      const o = list[i];
+      if (o.kind !== 'axe' || o.active) continue;
+      const tx = player.x + (k - (n - 1) / 2) * 80;
+      const ty = Math.min(player.y, this.floorY - 16);
+      o.setActive(true).setVisible(true).setRotation(0);
+      o.body.enable = true;
+      o.body.reset(sx, sy);
+      o.body.setAllowGravity(true);
+      o.body.setGravityY(g);
+      o.setVelocity(Phaser.Math.Clamp((tx - sx) / t, -420, 420), (ty - sy) / t - 0.5 * g * t);
+      o.spin = (tx < sx ? -1 : 1) * 14;
+      o.expireAt = time + 3000;
+      k++;
+    }
+    SFX.shoot();
+  }
+
+  launchWaves(time) {
+    let k = 0;
+    const list = this.projectiles.getChildren();
+    for (let i = 0; i < list.length && k < 2; i++) {
+      const o = list[i];
+      if (o.kind !== 'wave' || o.active) continue;
+      const d = k === 0 ? -1 : 1;
+      o.setActive(true).setVisible(true).setFlipX(d < 0);
+      o.body.enable = true;
+      o.body.setAllowGravity(false);
+      o.body.reset(this.x + d * 24, this.floorY - 11);
+      o.setVelocity(d * 270, 0);
+      o.expireAt = time + 4000;
+      k++;
+    }
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    // shakes it off and gets back up
+    this.setMode('walk', 900, time);
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.stars.destroy();
+    this.projectiles.getChildren().forEach((o) => this.retireProjectile(o));
+    this.clearTint();
+    this.setAlpha(1).setTexture('iknight-dazed');
+    SFX.gameover();
+    this.scene.tweens.add({
+      targets: this, scaleY: 0.2, scaleX: 1.3, y: this.y + 30, alpha: 0, angle: -12, duration: 900, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- castle decor helper (cell coords)
+// 'torch' (the pyramid torch), 'glyph' -> red banner, 'urn' -> crates, 'window', 'flag' (roof)
+function spawnCastleDecor(scene, type, col, row) {
+  const x = col * TILE_SIZE + 16, y = row * TILE_SIZE + 16;
+  if (type === 'torch') { spawnPyramidDecor(scene, 'torch', col, row); return; }
+  if (type === 'glyph') {
+    const img = scene.add.image(x, y - 6, 'banner').setOrigin(0.5, 0.2).setDepth(-3);
+    scene.tweens.add({ targets: img, angle: { from: -1.5, to: 1.5 }, duration: 2400 + ((col * 37 + row * 11) % 700), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  } else if (type === 'window') {
+    scene.add.image(x, y + 4, 'castle-window').setDepth(-3);
+  } else if (type === 'urn') {
+    scene.add.image(x, (row + 1) * TILE_SIZE + 1, 'crates').setOrigin(0.5, 1).setDepth(-2);
+  } else if (type === 'flag') {
+    const img = scene.add.image(x - 2, (row + 1) * TILE_SIZE + 2, 'castle-flag').setOrigin(0.1, 1).setDepth(-2);
+    scene.tweens.add({ targets: img, scaleX: { from: 1, to: 0.9 }, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+}
+
 // ---------------------------------------------------------------- mountain decor helper (cell coords)
 // pine / pine-small / rock-snow / snowman / sign-ski / flag-summit, standing on the cell's floor
 function spawnMountainDecor(scene, type, col, row) {
@@ -2794,7 +3138,7 @@ const FRUIT_TYPES = ['apple', 'banana', 'cherry'];
 // Optional high-value pickup: bobs, glints now and then, and pops up its score.
 class Treasure extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y, type) {
-    super(scene, x, y, { crown: 'crown-treasure', chest: 'chest-treasure', pearl: 'pearl-treasure' }[type] || `gem-${type}`);
+    super(scene, x, y, { crown: 'crown-treasure', chest: 'chest-treasure', pearl: 'pearl-treasure', goblet: 'goblet-treasure' }[type] || `gem-${type}`);
     this.scene = scene;
     this.type = type;
     scene.add.existing(this);
