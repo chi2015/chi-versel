@@ -3018,6 +3018,299 @@ class IronKnight extends Phaser.Physics.Arcade.Sprite {
   }
 }
 
+// ============================================================================
+// Stage 9 (spaceship) entities
+// ============================================================================
+
+// ---------------------------------------------------------------- Laser barrier
+// A beam from an emitter under the ceiling down to the floor. Cycle: off ->
+// flickers (0.5 s warning, harmless) -> on. No physics body: MainScene asks
+// hurts(playerBody) each frame.
+class LaserBarrier {
+  constructor(scene, x, topY, floorY, phaseMs) {
+    this.scene = scene;
+    this.x = x; this.topY = topY; this.floorY = floorY;
+    this.phaseMs = phaseMs;
+    this.on = false;
+    scene.add.image(x, topY, 'laser-emitter').setOrigin(0.5, 0).setDepth(3);
+    scene.add.image(x, floorY, 'laser-emitter').setOrigin(0.5, 0).setFlipY(true).setY(floorY - 6).setDepth(1);
+    this.beam = scene.add.tileSprite(x, topY + 8, 12, floorY - topY - 8, 'laser-beam').setOrigin(0.5, 0).setDepth(2).setVisible(false);
+  }
+
+  update(time) {
+    const t = (time + this.phaseMs) % (SPACE.laserOffMs + SPACE.laserOnMs);
+    const on = t >= SPACE.laserOffMs;
+    if (on) {
+      this.beam.setVisible(true).setAlpha(1);
+      this.beam.scaleX = Math.floor(time / 50) % 2 ? 1.15 : 0.95;
+      if (!this.on) {
+        const v = this.scene.cameras.main.worldView;
+        if (this.x > v.x && this.x < v.right && this.topY < v.bottom && this.floorY > v.y) SFX.zap();
+      }
+    } else if (t >= SPACE.laserOffMs - SPACE.laserWarnMs) {
+      this.beam.setVisible(Math.floor(time / 60) % 2 === 0).setAlpha(0.35);
+      this.beam.scaleX = 0.4;
+    } else this.beam.setVisible(false);
+    this.on = on;
+  }
+
+  hurts(body) {
+    return this.on && body.right > this.x - 3 && body.left < this.x + 3 && body.bottom > this.topY && body.top < this.floorY;
+  }
+}
+
+// ---------------------------------------------------------------- Boss: Core Sentinel
+// Stage 9 boss, 6 stomps. Hovers above the chamber behind an electric shield
+// (touching it hurts); stomps only land while it is OVERHEATED. Attacks rotate:
+//   plasma: eye glows yellow, then a fan of 3 plasma orbs at the frog (5 enraged)
+//   laser:  flies to the end farther from the frog and lands; a thin line marks
+//           the floor, then a laser sweeps the whole floor (get on a catwalk).
+//           Firing overheats it: shield down, hatch open, sitting still
+//   drones: launches 2 drones (never more than 3 in the air)
+// At 2 HP it enrages: faster, shorter warnings and overheating.
+class CoreSentinel extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'sentinel-idle');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setSize(52, 58).setOffset(18, 13);
+    this.body.setAllowGravity(false);
+    this.setDepth(5);
+    this.minX = minX + 16; this.maxX = maxX - 16; this.triggerX = triggerX;
+    this.hoverY = y; this.floorY = y + 300;
+    this.maxHealth = 6;
+    this.health = 6;
+    this.dir = -1;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.lastSmoke = 0;
+    this.drones = [];
+    this.shield = scene.add.image(x, y, 'sentinel-shield').setDepth(6);
+    this.beam = scene.add.tileSprite(0, 0, 16, 36, 'floor-laser').setOrigin(0, 0.5).setDepth(4).setVisible(false);
+    this.projectiles = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 10; i++) {
+      const o = this.projectiles.create(-200, -200, 'plasma-orb');
+      o.body.setCircle(7, 3, 3); o.expireAt = 0;
+      this.retireProjectile(o);
+    }
+  }
+
+  /** floorY / hoverY: px of the chamber floor's surface and of the hover height. */
+  setArena(floorY, hoverY) { this.floorY = floorY; this.hoverY = hoverY; }
+
+  get pauseMs() { return this.enraged ? 900 : 1500; }
+  get overheatMs() { return this.enraged ? 2000 : 2800; }
+  get flySpeed() { return this.enraged ? 330 : 250; }
+  get landedY() { return this.floorY - 33; }   // sprite centre when its body stands on the floor
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return this.mode === 'hot' && !this.isInvulnerable(time); }
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+  face(px) { if (Math.abs(px - this.x) > 4) this.dir = px < this.x ? -1 : 1; }
+
+  retireProjectile(o) {
+    o.setActive(false).setVisible(false);
+    o.body.enable = false;
+    o.setVelocity(0, 0);
+  }
+
+  /** Velocity toward a point; true once there. */
+  flyTo(tx, ty, speed) {
+    const dx = tx - this.x, dy = ty - this.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 5) { this.setVelocity(0, 0); return true; }
+    const v = Math.min(speed, d * 8);
+    this.setVelocity((dx / d) * v, (dy / d) * v);
+    return false;
+  }
+
+  update(time, player) {
+    if (this.dead) return;
+    const shots = this.projectiles.getChildren();
+    for (let i = 0; i < shots.length; i++) {
+      const o = shots[i];
+      if (o.active && (time > o.expireAt || o.y > this.floorY - 6 || o.x < this.minX - 60 || o.x > this.maxX + 60)) this.retireProjectile(o);
+    }
+
+    switch (this.mode) {
+      case 'sleep':
+        this.setVelocity(0, 0);
+        if (player.alive && player.x > this.triggerX) {
+          SFX.roar();
+          this.scene.cameras.main.shake(300, 0.008);
+          this.setMode('hover', 1800, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'hover': {
+        this.face(player.x);
+        const tx = Phaser.Math.Clamp(player.x, this.minX, this.maxX);
+        this.setVelocityX(Math.abs(tx - this.x) > 12 ? Math.sign(tx - this.x) * (this.enraged ? 100 : 65) : 0);
+        this.setVelocityY(Phaser.Math.Clamp((this.hoverY + Math.sin(time / 420) * 12 - this.y) * 4, -200, 200));
+        if (time >= this.modeUntil) this.startAttack(time, player);
+        break;
+      }
+      case 'plasmaWind':
+        this.setVelocity(0, 0); this.face(player.x);
+        if (time >= this.modeUntil) { this.firePlasma(time, player); this.setMode('hover', this.pauseMs, time); }
+        break;
+      case 'dronesWind':
+        this.setVelocity(0, 0);
+        if (time >= this.modeUntil) { this.launchDrones(); this.setMode('hover', this.pauseMs, time); }
+        break;
+      case 'landing':
+        // first along the ceiling, then straight down
+        if (Math.abs(this.x - this.landX) > 8) this.flyTo(this.landX, this.hoverY, this.flySpeed);
+        else if (this.flyTo(this.landX, this.landedY, this.flySpeed) || time >= this.modeUntil) {
+          this.setVelocity(0, 0);
+          this.dir = this.landX < (this.minX + this.maxX) / 2 ? 1 : -1;
+          this.setMode('laserWind', this.enraged ? 700 : 1000, time);
+          SFX.cast();
+        }
+        break;
+      case 'laserWind':
+        this.setVelocity(0, 0);
+        this.aimBeam(Math.floor(time / 70) % 2 ? 0.5 : 0.25, 0.12);   // thin line: where the laser will be
+        if (time >= this.modeUntil) { this.setMode('laser', 1100, time); SFX.beam(); this.scene.cameras.main.shake(500, 0.005); }
+        break;
+      case 'laser': {
+        this.aimBeam(1, Math.floor(time / 50) % 2 ? 1.1 : 0.95);
+        const b = player.body, x0 = this.beam.x, x1 = x0 + this.beam.width;
+        if (player.alive && b.bottom > this.floorY - 40 && b.right > x0 && b.left < x1) player.hurt(this.x);
+        if (time >= this.modeUntil) { this.beam.setVisible(false); this.setMode('hot', this.overheatMs, time); SFX.sink(); }
+        break;
+      }
+      case 'hot':
+        this.setVelocity(0, 0);
+        if (Math.floor(time / 180) !== this.lastSmoke) { this.lastSmoke = Math.floor(time / 180); this.smoke(); }
+        if (time >= this.modeUntil) { SFX.hover(); this.setMode('hover', this.pauseMs, time); }
+        break;
+      default:
+        break;
+    }
+
+    const hot = this.mode === 'hot';
+    this.setTexture(hot ? 'sentinel-hot'
+      : this.mode === 'laser' || this.mode === 'laserWind' ? 'sentinel-fire'
+        : this.mode === 'plasmaWind' || this.mode === 'dronesWind' ? 'sentinel-aim' : 'sentinel-idle');
+    this.setFlipX(this.dir < 0);
+    this.shield.setVisible(!hot).setPosition(this.x, this.y + 4).setAlpha(0.7 + Math.sin(time / 110) * 0.3);
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if ((this.mode === 'plasmaWind' || this.mode === 'laserWind' || this.mode === 'dronesWind') && Math.floor(time / 90) % 2) this.setTint(0xffa080);
+    else if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a);
+    else this.clearTint();
+    this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  /** Lay the floor laser from the muzzle to the far wall. */
+  aimBeam(alpha, thickness) {
+    const x0 = this.dir > 0 ? this.x + 40 : this.minX - 48, x1 = this.dir > 0 ? this.maxX + 48 : this.x - 40;
+    this.beam.setVisible(true).setPosition(x0, this.floorY - 22).setAlpha(alpha).setSize(x1 - x0, 36);
+    this.beam.scaleY = thickness;
+  }
+
+  smoke() {
+    const img = this.scene.add.image(this.x + Phaser.Math.Between(-10, 10), this.y - 30, 'smoke').setDepth(6).setScale(0.6).setAlpha(0.7);
+    this.scene.tweens.add({ targets: img, y: img.y - 46, scale: 1.2, alpha: 0, duration: 800, onComplete: () => img.destroy() });
+  }
+
+  startAttack(time, player) {
+    const kind = ['plasma', 'laser', 'drones', 'laser'][this.attackIndex % 4];
+    this.attackIndex += 1;
+    if (kind === 'plasma') { SFX.cast(); this.setMode('plasmaWind', this.enraged ? 450 : 700, time); }
+    else if (kind === 'drones') { SFX.rumble(); this.setMode('dronesWind', this.enraged ? 400 : 600, time); }
+    else {
+      SFX.whistle();
+      this.landX = player.x < (this.minX + this.maxX) / 2 ? this.maxX : this.minX;
+      this.setMode('landing', 8000, time);
+    }
+  }
+
+  firePlasma(time, player) {
+    const n = this.enraged ? 5 : 3, speed = this.enraged ? 250 : 210;
+    const base = Math.atan2(player.y - this.y, player.x - this.x);
+    const list = this.projectiles.getChildren();
+    let k = 0;
+    for (let i = 0; i < list.length && k < n; i++) {
+      const o = list[i];
+      if (o.active) continue;
+      const a = base + (k - (n - 1) / 2) * 0.3;
+      o.setActive(true).setVisible(true);
+      o.body.enable = true;
+      o.body.reset(this.x + this.dir * 12, this.y);
+      o.setVelocity(Math.cos(a) * speed, Math.sin(a) * speed);
+      o.expireAt = time + 5000;
+      k++;
+    }
+    SFX.shoot();
+  }
+
+  launchDrones() {
+    this.drones = this.drones.filter((d) => d.active && !d.dead);
+    for (let k = 0; k < 2 && this.drones.length < 3; k++) {
+      this.drones.push(this.scene.spawnDrone(this.x + (k ? 40 : -40), this.floorY - (k ? 150 : 80), this.minX, this.maxX, k ? 1 : -1));
+    }
+    SFX.hover();
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    this.setMode('hover', this.pauseMs, time);   // shield back up, lifts off
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.shield.destroy();
+    this.beam.destroy();
+    this.projectiles.getChildren().forEach((o) => this.retireProjectile(o));
+    this.drones.forEach((d) => { if (d.active) d.stomp(); });
+    this.clearTint();
+    this.setAlpha(1).setTexture('sentinel-hot');
+    SFX.gameover(); SFX.boom();
+    this.scene.tweens.add({
+      targets: this, angle: 20, scale: 0.3, y: this.y + 24, alpha: 0, duration: 1000, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- spaceship decor helper (cell coords)
+// 'torch' -> wall lamp, 'glyph' -> wall screen, 'urn' -> fuel cells, 'shuttle' / 'reactor' (big, centred on the cell)
+function spawnSpaceDecor(scene, type, col, row) {
+  const x = col * TILE_SIZE + 16, y = row * TILE_SIZE + 16;
+  if (type === 'torch') scene.add.image(x, y, 'space-lamp').setDepth(-3);
+  else if (type === 'glyph') scene.add.image(x, y, 'space-screen').setDepth(-3);
+  else if (type === 'urn') scene.add.image(x, (row + 1) * TILE_SIZE + 1, 'space-cells').setOrigin(0.5, 1).setDepth(-2);
+  else if (type === 'shuttle') scene.add.image(x, y, 'space-shuttle').setDepth(-5).setAlpha(0.75);
+  else if (type === 'reactor') {
+    const img = scene.add.image(x, (row + 1) * TILE_SIZE, 'space-reactor').setOrigin(0.5, 1).setDepth(1);
+    scene.tweens.add({ targets: img, alpha: { from: 1, to: 0.86 }, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+}
+
 // ---------------------------------------------------------------- castle decor helper (cell coords)
 // 'torch' (the pyramid torch), 'glyph' -> red banner, 'urn' -> crates, 'window', 'flag' (roof)
 function spawnCastleDecor(scene, type, col, row) {

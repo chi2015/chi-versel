@@ -18,7 +18,8 @@ class MainScene extends Phaser.Scene {
     ['crumblesGroup', 'dartsGroup', 'fishGroup', 'gatesGroup', 'liliesGroup', 'moversGroup', 'summonsGroup',
       'treasuresGroup', 'wormsGroup', 'cloudLayer', 'mountainLayer', 'duneLayer', 'mesaLayer', 'hazeLayer',
       'pyramidBg', 'riverHills', 'riverTrees', 'barrelsGroup', 'bouncersGroup', 'seaFar', 'farShips', 'pendingBounce',
-      'boss', 'bossName', 'bossHint', 'lastSafe', 'iceGrid', 'peaksLayer', 'ridgeLayer', 'snowFar', 'snowNear', 'castleHills'].forEach((k) => { this[k] = null; });
+      'boss', 'bossName', 'bossHint', 'lastSafe', 'iceGrid', 'peaksLayer', 'ridgeLayer', 'snowFar', 'snowNear', 'castleHills',
+      'starsLayer', 'beltGrid'].forEach((k) => { this[k] = null; });
     // Same reason: listeners added below are removed when the level shuts down,
     // or they would pile up (and e.g. pay the boss bonus once per restart).
     this.levelListeners = [];
@@ -74,6 +75,10 @@ class MainScene extends Phaser.Scene {
     this.liftHangers = []; // Stage 7 chairlifts: { m, pole, grip }
     this.liftChains = [];  // Stage 8 chain lifts: { m, a, b, top }
     this.pendulums = [];   // Stage 8 pendulum blades
+    // Stage 9 (spaceship)
+    this.lasers = [];
+    this.gravFields = [];  // { x0, x1, y0, y1, img }
+    this.belts = [];       // { img, dir }
     this.seaStrips = [];
     this.inSandSince = 0;
     this.spikesGroup = this.physics.add.staticGroup();
@@ -161,7 +166,7 @@ class MainScene extends Phaser.Scene {
     this.bossDefeated = false;
     this.nextLockedHintAt = 0;
     this.door = this.add.image(
-      doorData.col * TILE_SIZE + 16, (doorData.row + 1) * TILE_SIZE, 'door-locked'
+      doorData.col * TILE_SIZE + 16, (doorData.row + 1) * TILE_SIZE, themeTex(this, 'door-locked')
     ).setOrigin(0.5, 1);
     this.doorTrigger = this.add.zone(
       doorData.col * TILE_SIZE + 16, doorData.row * TILE_SIZE + 16, TILE_SIZE, TILE_SIZE * 2
@@ -324,7 +329,7 @@ class MainScene extends Phaser.Scene {
     }
     this.doorUnlocked = true;
     SFX.powerup();
-    this.door.setTexture('door-open');
+    this.door.setTexture(themeTex(this, 'door-open'));
     this.tweens.add({ targets: this.door, scaleX: 1.2, scaleY: 1.2, duration: 160, yoyo: true, repeat: 1 });
     // if the boss just died, let its "BOSS DEFEATED!" message show first
     const justBeatBoss = this.bossDefeated && this.time.now - this.bossDefeatedAt < 500;
@@ -366,9 +371,11 @@ class MainScene extends Phaser.Scene {
       return;
     }
     if (this.theme === 'mountain') { this.buildMountainBackground(worldW); return; }
-    if (this.theme === 'pyramid' || this.theme === 'ice' || this.theme === 'castle') {
-      // inside: a dim carved back wall (Stage 6: frozen cave wall, Stage 8: tower bricks) that scrolls at half speed in both directions
-      const bgKey = { ice: 'ice-bg', castle: 'castle-bg' }[this.theme] || 'pyr-bg';
+    if (this.theme === 'pyramid' || this.theme === 'ice' || this.theme === 'castle' || this.theme === 'space') {
+      // inside: a dim carved back wall (Stage 6: frozen cave wall, Stage 8: tower bricks, Stage 9: ship wall) that scrolls at half speed in both directions
+      const bgKey = { ice: 'ice-bg', castle: 'castle-bg', space: 'space-bg' }[this.theme] || 'pyr-bg';
+      // the ship's wall has open windows: stars drift by behind it
+      if (this.theme === 'space') this.starsLayer = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, 'space-stars').setOrigin(0, 0).setScrollFactor(0).setDepth(-101);
       this.pyramidBg = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, bgKey)
         .setOrigin(0, 0).setScrollFactor(0).setDepth(-100);
       if (this.theme === 'castle') this.buildCastleSky(worldW);
@@ -438,7 +445,7 @@ class MainScene extends Phaser.Scene {
 
     const makeLayer = (data, depth) => {
       const map = this.make.tilemap({ data, tileWidth: T, tileHeight: T });
-      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river', ship: 'tileset-ship', ice: 'tileset-ice', mountain: 'tileset-mountain', castle: 'tileset-castle' }[this.theme] || 'tileset';
+      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river', ship: 'tileset-ship', ice: 'tileset-ice', mountain: 'tileset-mountain', castle: 'tileset-castle', space: 'tileset-space' }[this.theme] || 'tileset';
       const tileset = map.addTilesetImage('tiles', tilesetKey, T, T, 0, 0);
       const layer = map.createLayer(0, tileset, 0, 0).setDepth(depth);
       return layer;
@@ -488,6 +495,7 @@ class MainScene extends Phaser.Scene {
       else if (this.theme === 'ice') spawnIceDecor(this, d.type, d.col, d.row);
       else if (this.theme === 'mountain') spawnMountainDecor(this, d.type, d.col, d.row);
       else if (this.theme === 'castle') spawnCastleDecor(this, d.type, d.col, d.row);
+      else if (this.theme === 'space') spawnSpaceDecor(this, d.type, d.col, d.row);
       else if (this.theme === 'river') spawnRiverDecor(this, d.type, d.col, d.row);
       else spawnDesertDecor(this, d.type, d.col * TILE_SIZE + 16, (d.row + 1) * TILE_SIZE, d.scale);
     });
@@ -521,7 +529,7 @@ class MainScene extends Phaser.Scene {
     e.fruits.forEach((f) => this.fruits.push(new Fruit(this, f.col * TILE_SIZE + 16, f.row * TILE_SIZE + 16, f.type)));
     (e.treasures || []).forEach((t) => this.treasures.push(new Treasure(this, t.col * TILE_SIZE + 16, t.row * TILE_SIZE + 16, t.type)));
 
-    const spikeKey = (s) => (s.kind === 'cactus' ? 'spike-cactus' : this.theme === 'desert' ? 'spike-desert' : this.theme === 'ice' ? 'spike-ice' : this.theme === 'mountain' ? 'spike-mountain' : this.theme === 'castle' ? 'spike-castle' : 'spike');
+    const spikeKey = (s) => (s.kind === 'cactus' ? 'spike-cactus' : this.theme === 'desert' ? 'spike-desert' : this.theme === 'ice' ? 'spike-ice' : this.theme === 'mountain' ? 'spike-mountain' : this.theme === 'castle' ? 'spike-castle' : this.theme === 'space' ? 'spike-space' : 'spike');
     e.spikes.forEach((s) => {
       const spr = this.spikesGroup.create(s.col * TILE_SIZE + 16, s.row * TILE_SIZE + 24, spikeKey(s));
       spr.setSize(26, 12).setOffset(3, 4).refreshBody();
@@ -534,11 +542,13 @@ class MainScene extends Phaser.Scene {
       else if (c.kind === 'mummy') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX);
       else if (c.kind === 'golem') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX, 'golem');
       else if (c.kind === 'knight') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX, 'knight');
+      else if (c.kind === 'robot') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX, 'robot');
       else if (c.kind === 'penguin') { crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, 'penguin'); crawler.setOffset(5, 10); }
       else if (c.kind === 'pirate') crawler = new Pirate(this, minX, c.row * TILE_SIZE + 12, minX, maxX);
       else if (c.kind === 'goat') crawler = new Pirate(this, minX, c.row * TILE_SIZE + 16, minX, maxX, 'goat');
       else if (c.kind === 'hare') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 20, minX, maxX, 'hare');
       else if (c.kind === 'rat') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, 'rat');
+      else if (c.kind === 'vacbot') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, 'vacbot');
       else crawler = new Crawler(this, minX, c.row * TILE_SIZE + 16, minX, maxX, c.kind === 'scarab' || c.kind === 'crab' ? c.kind : undefined);
       if (c.speed) crawler.speed = c.speed;
       this.crawlers.push(crawler);
@@ -571,13 +581,13 @@ class MainScene extends Phaser.Scene {
     }
     (e.crushers || []).forEach((c, i) => this.crushers.push(new Crusher(this, c.col * T, c.row * T, c.width, c.floorRow * T, (i * 700) % 2000)));
     (e.levers || []).forEach((lv) => {
-      const img = this.add.image(lv.col * T + 16, (lv.row + 1) * T, `lever-off-${lv.id}`).setOrigin(0.5, 1).setDepth(1);
+      const img = this.add.image(lv.col * T + 16, (lv.row + 1) * T, themeTex(this, `lever-off-${lv.id}`)).setOrigin(0.5, 1).setDepth(1);
       this.levers.push({ id: lv.id, img, x: lv.col * T + 16, y: lv.row * T + 16, pulled: false });
     });
     if ((e.gates || []).length) {
       this.gatesGroup = this.physics.add.staticGroup();
       e.gates.forEach((g) => {
-        const img = this.gatesGroup.create(g.col * T + 16, g.row * T + 16, `gate-${g.id}`).setDepth(1);
+        const img = this.gatesGroup.create(g.col * T + 16, g.row * T + 16, themeTex(this, `gate-${g.id}`)).setDepth(1);
         (this.gates[g.id] = this.gates[g.id] || []).push(img);
       });
     }
@@ -659,6 +669,23 @@ class MainScene extends Phaser.Scene {
 
     (e.pendulums || []).forEach((p, i) => this.pendulums.push(new Pendulum(this, p.col * T + 16, p.row * T + 16, i * Math.PI)));
 
+    // ---- Stage 9: laser barriers, gravity fields, conveyor belts ----
+    (e.lasers || []).forEach((l, i) => this.lasers.push(new LaserBarrier(this, l.col * T + 16, l.row * T, l.floorRow * T, i * 1150)));
+    (e.gravs || []).forEach((z) => {
+      const x = z.c0 * T, y = z.r0 * T, w = (z.c1 - z.c0 + 1) * T, h = (z.r1 - z.r0 + 1) * T;
+      const img = this.add.tileSprite(x, y, w, h, 'grav-field').setOrigin(0, 0).setDepth(-4);
+      this.add.tileSprite(x, y + h - 5, w, 6, 'grav-pad').setOrigin(0, 0).setDepth(1);
+      this.gravFields.push({ x0: x, x1: x + w, y0: y, y1: y + h, img });
+    });
+    if ((e.belts || []).length) {
+      this.beltGrid = new Int8Array(level.rows * level.cols);   // 1 / -1 = belt cell moving right / left
+      e.belts.forEach((b) => {
+        for (let c = b.c0; c <= b.c1; c++) this.beltGrid[b.row * level.cols + c] = b.dir;
+        const img = this.add.tileSprite(b.c0 * T, b.row * T, (b.c1 - b.c0 + 1) * T, 12, 'space-belt').setOrigin(0, 0).setDepth(1).setFlipX(b.dir < 0);
+        this.belts.push({ img, dir: b.dir });
+      });
+    }
+
     (e.fakeWalls || []).forEach((f) => {
       this.fakeWalls.push(this.add.image(f.col * T + 16, f.row * T + 16, themeTex(this, 'fake-wall')).setDepth(4));
     });
@@ -673,7 +700,7 @@ class MainScene extends Phaser.Scene {
 
     if (e.boss) {
       const b = e.boss;
-      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing, captain: CaptainBarnacle, yeti: FrostYeti, eagle: StormEagle, knight: IronKnight }[b.type] || Boss;
+      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing, captain: CaptainBarnacle, yeti: FrostYeti, eagle: StormEagle, knight: IronKnight, sentinel: CoreSentinel }[b.type] || Boss;
       this.boss = new BossClass(this, b.col * TILE_SIZE + 16, b.row * TILE_SIZE + 16,
         b.minCol * TILE_SIZE + 32, b.maxCol * TILE_SIZE, b.triggerCol * TILE_SIZE);
       if (b.spots && this.boss.setSpots) this.boss.setSpots(b.spots, b.topRow);
@@ -789,6 +816,51 @@ class MainScene extends Phaser.Scene {
     if (this.boss && this.boss.summons) this.boss.summons.push(s);
   }
 
+  /** Core Sentinel's drones: ordinary flyers patrolling its chamber (worth little, as there are always more). */
+  spawnDrone(x, y, minX, maxX, dir) {
+    const d = new Flyer(this, Phaser.Math.Clamp(x, minX, maxX), y, minX, maxX, 0.5, 80, 'drone');
+    d.dir = dir;
+    d.stompScore = 100;
+    this.flyers.push(d);
+    this.flyersGroup.add(d);
+    return d;
+  }
+
+  /** Stage 9, right after Player.update: gravity fields float the frog up, belts change its top speed. */
+  updateShipPhysics(time, delta) {
+    for (let i = 0; i < this.belts.length; i++) this.belts[i].img.tilePositionX = time * 0.06;
+    for (let i = 0; i < this.lasers.length; i++) {
+      const l = this.lasers[i];
+      l.update(time);
+      if (this.player.alive && l.hurts(this.player.body)) this.player.hurt(l.x);
+    }
+    const p = this.player, b = p.body;
+    let inside = false, tube = null;
+    for (let i = 0; i < this.gravFields.length; i++) {
+      const z = this.gravFields[i];
+      z.img.tilePositionY = time * 0.07;
+      if (p.alive && b.center.x > z.x0 && b.center.x < z.x1 && b.center.y > z.y0 && b.center.y < z.y1) { inside = true; if (z.x1 - z.x0 <= TILE_SIZE * 2) tube = z; }
+    }
+    if (inside) {
+      b.setGravityY(0);   // Player.update sets it again next frame
+      // eased in and frame-rate independent (25% per 60 Hz frame); no jumping out of a field
+      const k = 1 - Math.pow(0.75, Math.min(delta, 50) / 16.667);
+      p.setVelocityY(b.velocity.y + (SPACE.gravLift - b.velocity.y) * k);
+      p.lastGroundedTime = -9999;
+      // a tube draws the frog to its middle when no arrow is held, or when its head catches on the rim above
+      if (tube && (b.acceleration.x === 0 || b.blocked.up)) {
+        p.setAccelerationX(0);
+        p.setVelocityX(Phaser.Math.Clamp(((tube.x0 + tube.x1) / 2 - b.center.x) * 8, -120, 120));
+      }
+      if (!this.env.floating) SFX.hover();
+    }
+    this.env.floating = inside;
+    if (this.env.belt) {
+      const dir = Math.sign(b.acceleration.x - this.env.windX);   // which way the frog is running
+      if (dir) b.maxVelocity.x += dir === this.env.belt ? SPACE.beltSpeed : -SPACE.beltSpeed;
+    }
+  }
+
   retireDart(d) {
     d.setActive(false).setVisible(false);
     d.body.enable = false;
@@ -799,9 +871,11 @@ class MainScene extends Phaser.Scene {
     const names = { a: 'GOLD', b: 'TURQUOISE', c: 'RED' };
     SFX.gate();
     this.cameras.main.shake(400, 0.004);
-    this.hud.flashMessage(`${names[id]} GATE OPENED!`, 2200);
+    const field = this.theme === 'space';
+    this.hud.flashMessage(field ? `${{ a: 'YELLOW', b: 'BLUE', c: 'RED' }[id]} FORCE FIELD OFF!` : `${names[id]} GATE OPENED!`, 2200);
     (this.gates[id] || []).forEach((img) => {
       this.physics.world.disable(img);
+      if (field) { this.tweens.add({ targets: img, alpha: 0, scaleX: 0.1, duration: 500 }); return; }
       this.tweens.add({ targets: img, y: img.y - TILE_SIZE * 3, alpha: 0.2, duration: 1100, ease: 'Sine.easeIn' });
     });
   }
@@ -823,7 +897,7 @@ class MainScene extends Phaser.Scene {
       const lv = this.levers[i];
       if (!lv.pulled && Math.abs(p.x - lv.x) < 18 && Math.abs(p.y - lv.y) < 24) {
         lv.pulled = true;
-        lv.img.setTexture(`lever-on-${lv.id}`);
+        lv.img.setTexture(themeTex(this, `lever-on-${lv.id}`));
         SFX.lever();
         this.events.emit('leverPulled', lv.id);
       }
@@ -938,6 +1012,10 @@ class MainScene extends Phaser.Scene {
       this.pyramidBg.tilePositionX = this.cameras.main.scrollX * 0.5;
       this.pyramidBg.tilePositionY = this.cameras.main.scrollY * 0.5;
     }
+    if (this.starsLayer) {
+      this.starsLayer.tilePositionX = this.cameras.main.scrollX * 0.12 + time * 0.006;
+      this.starsLayer.tilePositionY = this.cameras.main.scrollY * 0.12;
+    }
     if (this.castleHills) this.castleHills.tilePositionX = time * 0.004;
     if (this.duneLayer) {
       this.duneLayer.tilePositionX = this.cameras.main.scrollX * 0.15;
@@ -969,6 +1047,7 @@ class MainScene extends Phaser.Scene {
 
     this.updateEnvironment(time, delta);
     this.player.update(input, time, delta, onLadder, this.env);
+    if (this.theme === 'space') this.updateShipPhysics(time, delta);
     if (this.pendingBounce) {
       // sail trampoline: overrides any jump this frame and cancels coyote time
       const p = this.player;
@@ -1049,6 +1128,14 @@ class MainScene extends Phaser.Scene {
       }
     }
     this.env.ice = onIce;
+    // Stage 9: standing on a conveyor belt (it drifts an idle frog the same way a gust does)
+    let belt = 0;
+    if (this.beltGrid && p.body.blocked.down) {
+      const col = Math.floor(p.body.center.x / TILE_SIZE), row = Math.floor((p.body.bottom + 2) / TILE_SIZE);
+      if (row >= 0 && row < this.level.rows && col >= 0 && col < this.level.cols) belt = this.beltGrid[row * this.level.cols + col];
+    }
+    this.env.belt = belt;
+    windX += belt * SPACE.beltPush;
     this.env.windX = windX;
   }
 

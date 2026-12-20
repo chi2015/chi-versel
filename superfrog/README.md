@@ -88,6 +88,13 @@ src/
   level8.js             Stage 8 level DATA (8-1 … 8-4): towers stacked from
                          6-row room templates, parsed by the Stage 3 map parser
                          with theme 'castle'
+  textures-space.js     Stage 9 art: hull tiles (+ "tileset-space"), ship wall
+                         with open windows + starfield, shuttle, reactor, airlock
+                         door, space versions of the traps, belts, lasers,
+                         gravity fields, robots/drone, Core Sentinel
+  level9.js             Stage 9 level DATA (9-1 … 9-4): ships built from
+                         three-deck sections, parsed by the Stage 3 map parser
+                         with theme 'space'
   level.js              Level DATA ONLY (no Phaser calls): builds a smooth
                          walkable height-map, carves the cave shafts/tunnel,
                          and returns a tile grid + entity spawn list — the
@@ -105,7 +112,8 @@ src/
                          Stage 7: StormEagle + mountain decor (Cannon/Barrel/
                          GustZone re-skinned, Pirate charge reused for the goat);
                          Stage 8: Pendulum, IronKnight + castle decor (traps,
-                         Mummy/Crawler/Flyer re-skinned, MovingPlatform 'lift' mode)
+                         Mummy/Crawler/Flyer re-skinned, MovingPlatform 'lift' mode);
+                         Stage 9: LaserBarrier, CoreSentinel + spaceship decor
   HUD.js                 Top-left hearts + score display
   TouchControls.js       On-screen mobile buttons
   BootScene.js            Generates all textures, then starts MainScene
@@ -503,8 +511,52 @@ then cycles charge → axes → charge → slam:
    each way (jump it), and it is dazed for a moment.
 
 At 2 HP it enrages: faster walk and charge, shorter warnings, a third axe and
-shorter dazes (2.4 s → 1.7 s). 8-4 is the last level: after it, the button
-on the completion screen goes back to the main menu.
+shorter dazes (2.4 s → 1.7 s).
+
+## Stage 9 — Spaceship (levels 9-1 … 9-4)
+
+Inside a spaceship, three decks high, with stars drifting past the windows
+(`level9.js`, art in `textures-space.js`). No treasures on this stage: coins,
+fruit and mushrooms only.
+
+A ship is a row of 28-column sections with bulkheads between them. Most are
+crossed in an S: along one deck, up or down to the next, back the other way,
+and once more. The deck rooms come from a small library (`DECK_ROOMS`); the
+hangar and the reactor hall (`SPACE_HALLS`) are single rooms three decks high.
+
+| Level | Sections | Adds |
+|---|---|---|
+| 9-1 Docking Bay | 4 | crates, laser barriers, gravity tubes, the hangar, conveyor, hydraulic presses, zero-G |
+| 9-2 Engine Deck | 5 | plasma turrets, belts running against you, the reactor, a force field |
+| 9-3 Zero-G Core | 7 | everything, two force fields, lasers inside zero-G |
+| 9-4 Core Sentinel | 2 + boss | a short run, then the AI chamber (6 stomps) |
+
+### Spaceship mechanics
+- **Gravity tubes** lift you to the deck above; steer left or right to get out.
+  Beside each one is an open hatch to drop back down. The stage has **no
+  ladders**, so it can be played with left / right / jump only.
+- **Zero-G stretches** float you across a live floor: steer, you can't jump.
+- **Laser barriers** switch on and off; a thin flicker warns 0.5 s before.
+- **Conveyor belts** drift you along, and make you faster or slower on foot.
+- **Force fields** are switched off at the terminal of the same colour, which
+  is always somewhere before the field.
+- **Failing floor panels** drop you to the deck below, **electric coils** hurt,
+  **hydraulic presses** slam down, **plasma turrets** fire along the deck.
+- **Patrol robots** chase you when you're close, **cleaner bots** scurry,
+  **drones** fly.
+
+### Boss: Core Sentinel (9-4)
+It hovers behind an electric shield that hurts to touch. It takes **6 stomps**,
+and only while it is **overheated**. It cycles plasma → laser → drones → laser:
+1. **Plasma:** a fan of 3 orbs aimed at you (5 when enraged).
+2. **Laser:** it lands at the far end and a thin line marks the floor; then a
+   laser sweeps the whole floor. Stand on a catwalk. Firing overheats it for
+   2.8 s: shield down, hatch open. Stomp it.
+3. **Drones:** launches 2 drones (never more than 3 at once).
+
+At 2 HP it enrages: faster, shorter warnings, more orbs, shorter overheating
+(2 s). 9-4 is the last level: after it, the button on the completion screen
+goes back to the main menu.
 
 ### Cheat codes
 | Level | Code |
@@ -540,6 +592,10 @@ on the completion screen goes back to the main menu.
 | 8-2 | 1257 |
 | 8-3 | 9046 |
 | 8-4 | 3718 |
+| 9-1 | 5493 |
+| 9-2 | 7068 |
+| 9-3 | 2941 |
+| 9-4 | 8176 |
 
 ## Technical notes
 

@@ -24,6 +24,10 @@
 //   L chain lift: left cell of its bottom stop -> entities.rafts with lift: true
 //     (row = its bottom floor; rides up meta.liftTravel rows through a 3-wide
 //     hole, pausing at both stops); m/k/v = knight / rat / ghost
+// Stage 9 (spaceship, level9.js) adds, with meta.theme = 'space':
+//   |  laser barrier (emitter cell, beam down to the floor)   { }  conveyor belt
+//     floor (solid, moves left / right); m/k/v = robot / cleaner bot / drone;
+//     meta.gravs = gravity fields [{ c0, c1, r0, r1 }]
 // New entity lists: darts, crushers, levers, gates, fakeWalls (+ Stage 2's
 // quicksand / crumbles); crawlers[].kind 'mummy' | 'scarab', flyers[].kind 'bat'.
 //
@@ -49,9 +53,16 @@ function pyramidRng(seed) {
 /** Character map (array of strings or char arrays) -> level object. */
 function parsePyramidMap(map, meta) {
   const rows = map.length, cols = map[0].length;
-  const theme = meta.theme || 'pyramid', ice = theme === 'ice', castle = theme === 'castle';
+  const theme = meta.theme || 'pyramid';
+  // what the enemy letters m / k / v stand for in each theme
+  const KIND = {
+    pyramid: { m: 'mummy', k: 'scarab', v: 'bat' },
+    ice: { m: 'golem', k: 'penguin', v: 'icebat' },
+    castle: { m: 'knight', k: 'rat', v: 'ghost' },
+    space: { m: 'robot', k: 'vacbot', v: 'drone' },
+  }[theme];
   const ch = (r, c) => (r < 0 || r >= rows || c < 0 || c >= cols ? '#' : map[r][c]);
-  const SOLID = '#><=';
+  const SOLID = '#><={}';
   const isSolid = (r, c) => SOLID.includes(ch(r, c));
   const grid = [];
   for (let r = 0; r < rows; r++) {
@@ -71,7 +82,7 @@ function parsePyramidMap(map, meta) {
     worms: [], quicksand: [], crumbles: [], gusts: [], decor: [],
     darts: [], crushers: [], levers: [], gates: [], fakeWalls: [], treasures: [],
     iceFloors: [], logs: (meta.movers || []).map((m) => Object.assign({ key: 'ice-slider-2', width: 2 }, m)),
-    rafts: [], pendulums: [],
+    rafts: [], pendulums: [], lasers: [], belts: [], gravs: meta.gravs || [],
   };
   const standable = (r, c) => !isSolid(r, c) && !'ABC*~'.includes(ch(r, c))
     && (isSolid(r + 1, c) || ch(r + 1, c) === '-' || 'ABC'.includes(ch(r + 1, c)));
@@ -108,6 +119,11 @@ function parsePyramidMap(map, meta) {
           periodMs: 6400, dwellMs: 1100, phaseMs: entities.rafts.length * 1700, chain: true, pulleyRow: floor - travel - 5,
         });
       }
+      else if (k === '|') {
+        // laser barrier: from this emitter down to the first floor or catwalk
+        let floor = r + 1; while (!isSolid(floor, c) && ch(floor, c) !== '-' && floor < rows) floor++;
+        entities.lasers.push({ col: c, row: r, floorRow: floor });
+      }
       else if (k === '^') entities.spikes.push({ col: c, row: r });
       else if (k === '>' || k === '<') entities.darts.push({ col: c, row: r, dir: k === '>' ? 1 : -1 });
       else if (k === 'T' && ch(r, c - 1) !== 'T') {
@@ -117,11 +133,11 @@ function parsePyramidMap(map, meta) {
       } else if (k === 'm' || k === 'k') {
         const [a, b] = walkBounds(r, c);
         entities.crawlers.push(k === 'm'
-          ? { kind: ice ? 'golem' : castle ? 'knight' : 'mummy', minCol: a, maxCol: b, row: r }
-          : { kind: ice ? 'penguin' : castle ? 'rat' : 'scarab', minCol: a, maxCol: b, row: r, speed: ice || castle ? 85 : 75 });
+          ? { kind: KIND.m, minCol: a, maxCol: b, row: r }
+          : { kind: KIND.k, minCol: a, maxCol: b, row: r, speed: theme === 'pyramid' ? 75 : 85 });
       } else if (k === 'v') {
         const [a, b] = flyBounds(r, c);
-        entities.flyers.push({ kind: ice ? 'icebat' : castle ? 'ghost' : 'bat', minCol: a, maxCol: b, row: r, amp: 0.6, speed: castle ? 60 : 72 });
+        entities.flyers.push({ kind: KIND.v, minCol: a, maxCol: b, row: r, amp: 0.6, speed: theme === 'castle' ? 60 : 72 });
       } else if ('abc'.includes(k)) entities.levers.push({ col: c, row: r, id: k });
       else if ('ABC'.includes(k)) entities.gates.push({ col: c, row: r, id: k.toLowerCase() });
       else if (k === '%') entities.fakeWalls.push({ col: c, row: r });
@@ -142,6 +158,15 @@ function parsePyramidMap(map, meta) {
       if (ch(r, c) !== '=' || ch(r, c - 1) === '=') continue;
       let c1 = c; while (ch(r, c1 + 1) === '=') c1++;
       entities.iceFloors.push({ c0: c, c1, row: r });
+    }
+  }
+  // conveyor belts: runs of '{' or '}'
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const k = ch(r, c);
+      if ((k !== '{' && k !== '}') || ch(r, c - 1) === k) continue;
+      let c1 = c; while (ch(r, c1 + 1) === k) c1++;
+      entities.belts.push({ c0: c, c1, row: r, dir: k === '}' ? 1 : -1 });
     }
   }
   // quicksand: rectangles of '~' (top row run + depth)

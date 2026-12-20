@@ -417,4 +417,5 @@ function generateAllTextures(scene) {
   generateIceTextures(scene);
   generateMountainTextures(scene);
   generateCastleTextures(scene);
+  generateSpaceTextures(scene);
 }

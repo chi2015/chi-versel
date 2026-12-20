@@ -332,6 +332,24 @@ const COLORS = {
   bossArmorDark: 0x262b38,
   bossEye: 0xff4a2a,
   lance: 0xd8c8a0,
+
+  // Stage 9: spaceship interior
+  spVoid: 0x070914,
+  spHull: 0x5b677f,
+  spHullLight: 0x8f9db8,
+  spHullDark: 0x2b3244,
+  spDeck: 0x76849f,
+  spDeckLight: 0xc9d6ea,
+  spWall: 0x1d2434,
+  spWallLight: 0x2d3750,
+  spWallDark: 0x111624,
+  spCyan: 0x4fe3ff,
+  spRed: 0xff4848,
+  spYellow: 0xf5c542,
+  spOrange: 0xe88a3a,
+  spOrangeDark: 0x94501c,
+  spPurple: 0x9a62e0,
+  spGrav: 0x62f0c0,
   sbossShell: 0xb8442a,
   sbossDark: 0x6a2012,
   sbossBelly: 0xf2c07a,
@@ -375,6 +393,14 @@ const ICE = {
   drag: 260,         // px/s² (normal floors: 900) — you slide ~2 tiles after letting go
   accelMul: 0.4,     // run acceleration on ice (turning around takes a while)
   speedMul: 1.15,    // a little faster top speed while sliding
+};
+
+// Stage 9: spaceship mechanics
+const SPACE = {
+  gravLift: -190,        // px/s the frog floats up inside a gravity field
+  beltPush: 380,         // px/s² a conveyor drifts an idle frog with (up to DESERT.gustDriftMax)
+  beltSpeed: 60,         // px/s added to / taken off the top run speed on a belt
+  laserOnMs: 1400, laserOffMs: 1700, laserWarnMs: 500,   // warning flicker = the end of the off time
 };
 
 // Physics tuning — floaty Superfrog-style arc

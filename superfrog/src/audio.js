@@ -107,6 +107,17 @@ const SFX = {
     this._tone(1400, 0.12, 'sine', 0.12, 0, 1900);
     this._tone(1900, 0.18, 'sine', 0.12, 0.14, 1300);
   },
+  // ---- Stage 9 ----
+  zap() {
+    this._tone(1100, 0.1, 'sawtooth', 0.06, 0, 240);
+  },
+  beam() {
+    this._tone(140, 0.9, 'sawtooth', 0.16, 0, 90);
+    this._tone(1250, 0.8, 'square', 0.05, 0, 900);
+  },
+  hover() {
+    this._tone(220, 0.3, 'sine', 0.1, 0, 520);
+  },
   // ---- Stage 3 ----
   treasure() {
     this._tone(1046, 0.08, 'square', 0.12, 0);
