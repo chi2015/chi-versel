@@ -1,5 +1,29 @@
 'use strict';
 
+// Live bricks and extra balls, kept up to date as they are created/destroyed.
+// Every moving ball checks these short lists each step. (Crafty's own onHit
+// runs one spatial search per target type per ball, and each search also
+// returns every other ball nearby: with 100+ balls stacked on the launch spot
+// that was quadratic and the game dropped into slow motion.)
+var liveBricks = [], liveExtraBalls = [];
+
+function removeFromList(list, item) {
+	var i = list.indexOf(item);
+	if (i !== -1) list.splice(i, 1);
+}
+
+function boxesOverlap(a, b) {
+	return a._x < b._x + b._w && a._x + a._w > b._x && a._y < b._y + b._h && a._y + a._h > b._y;
+}
+
+// Brick colour per strength: bricks are recoloured on every single hit.
+var brickColors = {};
+function brickColor(level) {
+	if (!brickColors[level])
+		brickColors[level] = level < 10 ? "white" : Crafty("Global").get(0).chromaRange(Math.min(1, Math.log2(level/10)/6)).toString();
+	return brickColors[level];
+}
+
 Crafty.c("Brick", {
 	init : function() {
 		this.addComponent("2D, DOM, Color, Tween");
@@ -15,6 +39,7 @@ Crafty.c("Brick", {
 		this.strength = 1;
 		this.col = 0;
 		this.rowsDown = 0;
+		liveBricks.push(this);
 	},
 	initLevel : function(level) {
 		this.setLevel(level);
@@ -22,7 +47,7 @@ Crafty.c("Brick", {
 		return this;
 	},
 	setLevel : function(level) {
-		this.color(level < 10 ? "white" : Crafty("Global").chromaRange(Math.min(1, Math.log2(level/10, 2)/6)).toString());
+		this.color(brickColor(level));
 		this.caption.text(level);
 		this.strength = level;
 		return this;
@@ -67,6 +92,7 @@ Crafty.c("Brick", {
 		else { Crafty.trigger("PlaySound", "kick"); this.setLevel(this.strength); }
 	},
 	remove : function() {
+		removeFromList(liveBricks, this);
 		Crafty.trigger("PlaySound", "bubble");
 		this.caption.destroy();
 	}
@@ -74,20 +100,38 @@ Crafty.c("Brick", {
 
 Crafty.c("Ball", {
 	init : function() {
-		this.addComponent("2D, Canvas, ball_sprite, Motion, Collision, Tween");
+		this.addComponent("2D, Canvas, ball_sprite, Motion, Tween");
 		this.w = Crafty("Global").get(0).ballSize;
 		this.h = Crafty("Global").get(0).ballSize;
 		this.direction = 45;
-		//this.bind("Click", this.move.bind(this));
-		this.onHit("LeftWall", function() { this.changeDirection(180 - this.direction); }.bind(this));
-		this.onHit("RightWall", function() {this.changeDirection(180 - this.direction); }.bind(this));
-		this.onHit("Roof", function() {this.changeDirection( - this.direction); }.bind(this));
-		this.onHit("Floor", function() { if (this.state=="moving") this.stop(); }.bind(this));
-		this.onHit("Brick", function(bricks) { this.hitBrick(bricks); }.bind(this));
-		this.onHit("ExtraBall", function(balls) { balls[0].obj.picked(); });
 		this.state = "init";
 		this.speed = Crafty("Global").get(0).basicSpeed;
 
+		// Field edges never move, so look them up once
+		var roof = Crafty("Roof").get(0);
+		this.roofBottom = roof.y + roof.h;
+		this.floorTop = Crafty("Floor").get(0).y;
+		this.rightEdge = Crafty("RightWall").get(0).x;
+
+		// Bound after the Motion component's own step, so it sees this step's position
+		this.bind("EnterFrame", this.checkCollisions);
+	},
+	// Walls, floor, bricks and extra balls in one pass; resting balls cost nothing
+	checkCollisions : function() {
+		if (this.state != "moving") return;
+		var i, hits = null;
+
+		if (this._x < 0 && this._vx < 0) this.changeDirection(180 - this.direction);
+		else if (this._x + this._w > this.rightEdge && this._vx > 0) this.changeDirection(180 - this.direction);
+		if (this._y < this.roofBottom && this._vy < 0) this.changeDirection(-this.direction);
+		if (this._y + this._h > this.floorTop) { this.stop(); return; }
+
+		for (i = 0; i < liveBricks.length; i++)
+			if (boxesOverlap(this, liveBricks[i])) (hits = hits || []).push(liveBricks[i]);
+		if (hits) this.hitBrick(hits);
+
+		for (i = 0; i < liveExtraBalls.length; i++)
+			if (boxesOverlap(this, liveExtraBalls[i])) liveExtraBalls[i].picked();
 	},
 	place : function(x, y) {
 		this.x = x;
@@ -119,7 +163,7 @@ Crafty.c("Ball", {
 	hitBrick : function(bricks) {
 		var flipX = 0, flipY = 0;
 		for (var i = 0; i < bricks.length; i++) {
-			var brick = bricks[i].obj;
+			var brick = bricks[i];
 			var prevY = this.y - this.dy;
 			var prevX = this.x - this.dx;
 			if (prevY + this.h <= brick.y || prevY >= brick.y + brick.h) {
@@ -151,13 +195,15 @@ Crafty.c("Ball", {
 
 Crafty.c("ExtraBall", {
 	init : function() {
-		this.addComponent("2D, Canvas, ball_sprite, Tween, Motion, Collision");
+		this.addComponent("2D, Canvas, ball_sprite, Tween, Motion");
 		this.w = Crafty("Global").get(0).ballSize;
 		this.h = Crafty("Global").get(0).ballSize;
-		this.onHit("Floor", this.picked_end);
+		this.floorTop = Crafty("Floor").get(0).y;
+		this.bind("EnterFrame", function() { if (this.isPicked && this._y + this._h > this.floorTop) this.picked_end(); });
 		this.isPicked = false;
 		this.col = 0;
 		this.rowsDown = 0;
+		liveExtraBalls.push(this);
 	},
 	picked : function() {
 		if (this.isPicked) return;
@@ -195,7 +241,7 @@ Crafty.c("ExtraBall", {
 		this.destroy();
 	},
 	remove : function() {
-		
+		removeFromList(liveExtraBalls, this);
 	}
 });
 

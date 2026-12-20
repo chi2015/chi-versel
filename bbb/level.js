@@ -53,12 +53,17 @@ Crafty.scene("Level", function() {
 	 var game_over = false;
 	 
 	 var level_text = Crafty.e("2D, DOM, Text").attr({ x: 0, y : Crafty("Global").get(0).basicSize * 4, w : Crafty.viewport.width})
-    .text(function () { return "Level&nbsp;"+level; }).textFont({ size: (Crafty("Global").get(0).basicSize * 8)+'px', weight: 'bold' }).textAlign('center')
-    .dynamicTextGeneration(true);
+    .text("Level&nbsp;0").textFont({ size: (Crafty("Global").get(0).basicSize * 8)+'px', weight: 'bold' }).textAlign('center');
      var balls_cnt_text = Crafty.e("2D, DOM, Text").attr({ y : floor.y + Crafty("Global").get(0).basicSize * 2})
-    .text(function () { return balls_init > 0 ? "x"+balls_init : ""; })
-    .textFont({ size: (Crafty("Global").get(0).ballSize * 1.5)+'px'})
-    .dynamicTextGeneration(true);
+    .text("")
+    .textFont({ size: (Crafty("Global").get(0).ballSize * 1.5)+'px'});
+
+     // Rewrite the labels only when their number changes, not on every frame
+     var shown_level = 0, shown_balls = 0;
+     Crafty.bind("EnterFrame", function() {
+         if (shown_level !== level) { shown_level = level; level_text.text("Level&nbsp;" + level); }
+         if (shown_balls !== balls_init) { shown_balls = balls_init; balls_cnt_text.text(balls_init > 0 ? "x" + balls_init : ""); }
+     });
     
      
     
@@ -74,7 +79,7 @@ Crafty.scene("Level", function() {
              });
              var extraBalls = [];
              Crafty("ExtraBall").each(function() {
-                 extraBalls.push({ col: this.col, rowsDown: this.rowsDown });
+                 if (!this.isPicked) extraBalls.push({ col: this.col, rowsDown: this.rowsDown }); // a picked one is already counted
              });
              var state = {
                  v: 1,
@@ -127,7 +132,9 @@ Crafty.scene("Level", function() {
              Crafty.e("Brick").initLevel(b.strength).place(b.col).skipDown(b.rowsDown || 0);
          });
          (state.extraBalls || []).forEach(function(eb) {
-             Crafty.e("ExtraBall").place(eb.col).skipDown(eb.rowsDown || 0);
+             var ball = Crafty.e("ExtraBall").place(eb.col).skipDown(eb.rowsDown || 0);
+             // older saves can hold picked balls that had fallen past the floor
+             if (ball.y >= floor.y) ball.destroy();
          });
 
          balls_init = balls_cnt;
@@ -154,8 +161,17 @@ Crafty.scene("Level", function() {
 		 next_place = {x : Crafty("Ball").get(0).x, y : Crafty("Ball").get(0).y };
 	 }
 	 
+	 // Many balls hit bricks at the same moment: one hit sound per 50 ms is
+	 // enough, and saves starting dozens of overlapping sounds per frame.
+	 var HIT_SOUND_GAP = 50, last_sound_at = { kick: 0, bubble: 0 };
+
 	 Crafty.bind("PlaySound", function(sound) {
 		 if (!playSounds) return;
+		 if (sound in last_sound_at) {
+			 var now = Date.now();
+			 if (now - last_sound_at[sound] < HIT_SOUND_GAP) return;
+			 last_sound_at[sound] = now;
+		 }
 		 if (WebAudioSounds && WebAudioSounds.play(sound)) return;
 		 Crafty.audio.play(sound);
 	 });
