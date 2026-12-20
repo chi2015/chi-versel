@@ -10,7 +10,6 @@ main: remove consoles, refactoring
 const express = require('express')
 const bodyParser = require('body-parser')
 const path = require('path')
-const fs = require('fs')
 //const PORT = 3000 /* for local */
 const PORT = process.env.PORT || 5000
 
@@ -22,71 +21,6 @@ const mysql = require('mysql')
 const formidable = require('formidable')
 
 require('ejs')
-
-// Together these must stay under the 60 s the albums app waits for an answer.
-const CPANEL_UPLOAD_TIMEOUT_MS = 15000
-const FTP_UPLOAD_TIMEOUT_MS = 25000
-
-// Uploads a cover through cPanel's API. Everything goes over one HTTPS connection, unlike FTP,
-// whose separate data connection can leave Vercel from a different IP address and be refused.
-const uploadCoverCpanel = async (filepath, name) => {
-	const form = new FormData()
-	form.append('dir', 'public_html/albums-covers')
-	form.append('file-1', new Blob([await fs.promises.readFile(filepath)]), name)
-	const response = await fetch('https://gator4255.hostgator.com:2083/execute/Fileman/upload_files', {
-		method: 'POST',
-		headers: { Authorization: `Basic ${Buffer.from(`chitwofo:${process.env.HOSTGATOR_PWAD}`).toString('base64')}` },
-		body: form,
-		signal: AbortSignal.timeout(CPANEL_UPLOAD_TIMEOUT_MS)
-	})
-	// A rejected login can come back as an HTML page with status 200.
-	const result = await response.json().catch(() => null)
-	if (!result) throw new Error(`login refused or unexpected answer (HTTP ${response.status})`)
-	const { status, data, errors } = result
-	if (status !== 1 || !data || data.succeeded !== 1) {
-		const upload = data && data.uploads && data.uploads[0]
-		throw new Error((errors && errors.join(' ')) || (upload && upload.reason) || `refused (HTTP ${response.status})`)
-	}
-}
-
-// Uploads a cover over FTP and calls cb(err) exactly once. The time limit is needed because
-// the ftp package waits forever if the host stops answering in the middle of a transfer.
-const uploadCoverFtp = (filepath, name, cb) => {
-	const Ftp = require('ftp')
-	const ftpClient = new Ftp()
-	let step = 'connecting to the file host'
-	let finished = false
-	const finish = err => {
-		if (finished) return
-		finished = true
-		clearTimeout(timer)
-		if (err) ftpClient.destroy()
-		else ftpClient.end()
-		cb(err)
-	}
-	const timer = setTimeout(() => finish(new Error(`timed out while ${step}`)), FTP_UPLOAD_TIMEOUT_MS)
-	// Stays attached after finishing: an 'error' event without a listener crashes the process.
-	ftpClient.on('error', finish)
-	ftpClient.on('close', () => finish(new Error(`connection closed while ${step}`)))
-	ftpClient.on('ready', () => {
-		step = 'sending the cover'
-		ftpClient.put(filepath, `/public_html/albums-covers/${name}`, finish)
-	})
-	ftpClient.connect({
-		host: 'gator4255.hostgator.com',
-		user: 'chitwofo',
-		password: process.env.HOSTGATOR_PWAD
-	})
-}
-
-const uploadCover = (filepath, name, cb) => {
-	uploadCoverCpanel(filepath, name).then(() => cb(), cpanelErr => {
-		console.log('cPanel upload failed, trying FTP', cpanelErr)
-		uploadCoverFtp(filepath, name, ftpErr => {
-			cb(ftpErr && new Error(`cPanel: ${cpanelErr.message}; FTP: ${ftpErr.message}`))
-		})
-	})
-}
 
 const app = express()
   .use(express.static(path.join(__dirname, 'public')))
@@ -106,33 +40,13 @@ const app = express()
   .set('views', path.join(__dirname, 'views'))
   .set('view engine', 'ejs')
   .get('/', (req, res) => res.render('pages/chi', { menu }))
-  .get('/upload-file', (req, res) => res.render('pages/upload'))
   .get('/chi', (req, res) => res.render('pages/chi', { menu }))
   .get('/cool', (req, res) => res.send(cool()))
-  .post('/upload-new', async (req, res) => {
-  	const Ftp = require('ftp')
-		const ftpClient = new Ftp()
-		ftpClient.on( 'ready', function() {
-			const form = new formidable.IncomingForm()
-			form.parse(req, function(err, fields, files) {
-				ftpClient.put( files.upload_file.filepath, `/public_html/albums-covers/${files.upload_file.originalFilename}`, function( err, list ) {
-				ftpClient.end()
-				res.setHeader('Content-Type', 'application/json')
-  				res.end(JSON.stringify(err ?  { error: 'Error file uploading' } : { ok: true }))
-			})
-		} )
-	} )
-	ftpClient.connect( {
-		host: 'gator4255.hostgator.com',
-		user: 'chitwofo',
-		password: process.env.HOSTGATOR_PWAD,
-	} )
-  })
   .post('/api/albums-new', (req, res) => {
   	const form = new formidable.IncomingForm()
   	console.log('form', form)
-  	form.parse(req, (err, fields, files) => {
-  		console.log('parse', err, fields, files)
+  	form.parse(req, (err, fields) => {
+  		console.log('parse', err, fields)
   		res.setHeader('Content-Type', 'application/json')
   		if (err) {
   			res.end(JSON.stringify({ error: 'Wrong request' }))
@@ -156,12 +70,13 @@ const app = express()
   			}
   			let query = ''
   			let conditions = ''
-  			let coverFile = ''
   			const updateDB = () => {
-  				let fieldsArr = ['artist', 'title', 'year', 'month', 'itunes_link', 'copyright']
-  				if (coverFile) fieldsArr.push('cover')
-  		    	const valuesStr = action === 'add' ? fieldsArr.map(f => f !== 'cover' ? fields[f].replaceAll("'", "''") : coverFile).join(`', '`) : fieldsArr.map(f => f !== 'cover' ? `${f}='${fields[f].replaceAll("'", "''")}'` : `cover='${coverFile}'`).join(', ')
-  				query = action === 'add' ? `INSERT INTO albums (${fieldsArr.join(',')}) VALUES ('${valuesStr}')` : `UPDATE albums SET ${valuesStr} WHERE id=${id}`
+  				const fieldsArr = ['artist', 'title', 'year', 'month', 'itunes_link', 'copyright']
+  				const quoted = f => `'${fields[f].replaceAll("'", "''")}'`
+  				// Covers are no longer supported: new albums get NULL, existing values stay as they are.
+  				query = action === 'add'
+  					? `INSERT INTO albums (${fieldsArr.join(',')},cover) VALUES (${fieldsArr.map(quoted).join(', ')}, NULL)`
+  					: `UPDATE albums SET ${fieldsArr.map(f => `${f}=${quoted(f)}`).join(', ')} WHERE id=${id}`
   				console.log('change query', query)
   				con.query(query, (err, result) => {
   					res.end(JSON.stringify(err ? { error: 'Error updating albums'} : { ok: true, id: result.insertId, year, month }))
@@ -171,7 +86,7 @@ const app = express()
   			switch (action) {
   				case 'list':
   					conditions = [{ field: 'year', value: year }, { field: 'month', value: month} ].filter(e => Boolean(parseInt(e.value))).map((e, i) => `${e.field}=${parseInt(e.value)}`).join(' AND ')
-  					query = `SELECT id, artist, title, year, month, itunes_link, cover, copyright FROM albums${conditions ? ` WHERE ${conditions}` : ''}`
+  					query = `SELECT id, artist, title, year, month, itunes_link, copyright FROM albums${conditions ? ` WHERE ${conditions}` : ''}`
   					con.query(query, (err, result) => {
   						res.end(JSON.stringify(err ? { error: 'Error retrieving albums list' } : { ok: true, albums: result }))
   						con.end()
@@ -183,21 +98,7 @@ const app = express()
   						res.end(JSON.stringify({ error: 'Wrong password' }))
   						return
   					}
-  					const { cover } = files
-  					console.log('cover', cover)
-  					if (cover) {
-  						const coverName = `${year}_${month}_${Date.now()}`
-  						uploadCover(cover.filepath, coverName, err => {
-  							if (err) {
-  								console.log('error uploading file', err)
-  								con.end()
-  								res.end(JSON.stringify({ error: `Error uploading file: ${err.message}` }))
-  								return
-  							}
-  							coverFile = coverName
-  							updateDB()
-  						})
-  					} else updateDB()
+  					updateDB()
   					break
   				case 'delete':
   					if (pass !== process.env.EDIT_PWAD) {
@@ -242,7 +143,7 @@ const app = express()
   		switch (action) {
   			case 'list':
   				conditions = [{ field: 'year', value: year }, { field: 'month', value: month} ].filter(e => Boolean(parseInt(e.value))).map((e, i) => `${e.field}=${parseInt(e.value)}`).join(' AND ')
-  				query = `SELECT id, artist, title, year, month, itunes_link, cover, copyright FROM albums${conditions ? ` WHERE ${conditions}` : ''}`
+  				query = `SELECT id, artist, title, year, month, itunes_link, copyright FROM albums${conditions ? ` WHERE ${conditions}` : ''}`
   				con.query(query, (err, result) => {
   					res.end(JSON.stringify(err ? { error: 'Error get albums list'} : { ok: true, albums: result }))
   					con.end()

@@ -9,8 +9,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Node engine pinned to `24.x` (`package.json#engines`).
 - No build, lint, or formatter is configured.
 
-Required environment variables for any DB/FTP-touching endpoint:
-- `HOSTGATOR_PWAD` — shared password for the HostGator MySQL DB **and** the HostGator FTP account (`chitwofo` @ `gator4255.hostgator.com`, DB `chitwofo_playlist`).
+Required environment variables for any DB-touching endpoint:
+- `HOSTGATOR_PWAD` — password for the HostGator MySQL DB (`chitwofo_playlist` @ `gator4255.hostgator.com`, user `chitwofo_247`).
 - `EDIT_PWAD` — gate password posted in request bodies for any mutation (`add`/`edit`/`delete`).
 
 ## Architecture
@@ -25,9 +25,8 @@ This is a single-process Express app that serves a portfolio of small static "mi
 ### JSON APIs (all in [index.js](index.js))
 
 - `POST /api/albums` — `body: { action, ... }`, actions `list` / `delete`. Used by the albums client for read/delete only.
-- `POST /api/albums-new` — multipart form (`formidable`). Actions `list` / `add` / `edit` / `delete`. The `add`/`edit` paths optionally FTP a cover image to `/public_html/albums-covers/` on HostGator before writing the DB row. Cover filename is `${year}_${month}_${Date.now()}`.
+- `POST /api/albums-new` — multipart form (`formidable`). Actions `list` / `add` / `edit` / `delete`. Covers are no longer supported: `add` writes `NULL` to the `cover` column, `edit` leaves it alone, and `list` does not return it.
 - `POST /api/playlist` — large switch on `action`: `current`, `latest`, `prev`, `next`, `top100`, `top10artists`, `upload`, `delete`. Reads/writes three tables: `songs`, `playlist`, `bonuses`.
-- `POST /upload-new` — generic FTP upload endpoint that pushes whatever file is posted to `/public_html/albums-covers/` under its original filename. Rendered by [views/pages/upload.ejs](views/pages/upload.ejs) at `/upload-file`.
 - `GET /cool` — returns a `cool-ascii-faces` string. No reason to touch.
 
 ### Playlist domain model (important when editing the `/api/playlist` handler)
@@ -40,7 +39,7 @@ This is a single-process Express app that serves a portfolio of small static "mi
 ### Deployment
 
 - [vercel.json](vercel.json) declares a build for `api/index.js`, but the actual entry point is `./index.js` at the repo root and there is no `api/` directory. The Vercel config is stale relative to the current layout — surface this when a deploy is being attempted rather than silently "fixing" one side. The app still runs locally and on Heroku-style platforms via `npm start`.
-- All outbound integrations (MySQL, FTP) point at `gator4255.hostgator.com`. There is no local/dev DB; running endpoints that hit MySQL or FTP requires real HostGator credentials.
+- The only outbound integration (MySQL) points at `gator4255.hostgator.com`. There is no local/dev DB; running endpoints that hit MySQL requires real HostGator credentials.
 
 ### Sub-app conventions
 
