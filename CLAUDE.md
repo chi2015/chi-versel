@@ -25,7 +25,7 @@ This is a single-process Express app that serves a portfolio of small static "mi
 ### JSON APIs (all in [index.js](index.js))
 
 - `POST /api/albums` — `body: { action, ... }`, actions `list` / `delete`. Used by the albums client for read/delete only.
-- `POST /api/albums-new` — multipart form (`formidable`). Actions `list` / `add` / `edit` / `delete`. Covers are no longer supported: `add` writes `NULL` to the `cover` column, `edit` leaves it alone, and `list` does not return it.
+- `POST /api/albums-new` — multipart form (`formidable`). Actions `list` / `add` / `edit` / `delete`. Covers are no longer supported; the `cover` column has been dropped from the `albums` table.
 - `POST /api/playlist` — large switch on `action`: `current`, `latest`, `prev`, `next`, `top100`, `top10artists`, `upload`, `delete`. Reads/writes three tables: `songs`, `playlist`, `bonuses`.
 - `GET /cool` — returns a `cool-ascii-faces` string. No reason to touch.
 

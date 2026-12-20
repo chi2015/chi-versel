@@ -73,9 +73,8 @@ const app = express()
   			const updateDB = () => {
   				const fieldsArr = ['artist', 'title', 'year', 'month', 'itunes_link', 'copyright']
   				const quoted = f => `'${fields[f].replaceAll("'", "''")}'`
-  				// Covers are no longer supported: new albums get NULL, existing values stay as they are.
   				query = action === 'add'
-  					? `INSERT INTO albums (${fieldsArr.join(',')},cover) VALUES (${fieldsArr.map(quoted).join(', ')}, NULL)`
+  					? `INSERT INTO albums (${fieldsArr.join(', ')}) VALUES (${fieldsArr.map(quoted).join(', ')})`
   					: `UPDATE albums SET ${fieldsArr.map(f => `${f}=${quoted(f)}`).join(', ')} WHERE id=${id}`
   				console.log('change query', query)
   				con.query(query, (err, result) => {
