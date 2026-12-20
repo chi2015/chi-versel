@@ -1,18 +1,18 @@
 {
   "files": {
-    "main.js": "./static/js/main.22acd8a5.chunk.js",
-    "main.js.map": "./static/js/main.22acd8a5.chunk.js.map",
+    "main.js": "./static/js/main.7dab6cdf.chunk.js",
+    "main.js.map": "./static/js/main.7dab6cdf.chunk.js.map",
     "runtime-main.js": "./static/js/runtime-main.6c9a3546.js",
     "runtime-main.js.map": "./static/js/runtime-main.6c9a3546.js.map",
-    "static/js/2.be0ab274.chunk.js": "./static/js/2.be0ab274.chunk.js",
-    "static/js/2.be0ab274.chunk.js.map": "./static/js/2.be0ab274.chunk.js.map",
+    "static/js/2.54fcdb63.chunk.js": "./static/js/2.54fcdb63.chunk.js",
+    "static/js/2.54fcdb63.chunk.js.map": "./static/js/2.54fcdb63.chunk.js.map",
     "index.html": "./index.html",
-    "precache-manifest.c5e6ecd913be901521b680c72409022c.js": "./precache-manifest.c5e6ecd913be901521b680c72409022c.js",
+    "precache-manifest.6588a8ade6b49264939c2648430f6271.js": "./precache-manifest.6588a8ade6b49264939c2648430f6271.js",
     "service-worker.js": "./service-worker.js"
   },
   "entrypoints": [
     "static/js/runtime-main.6c9a3546.js",
-    "static/js/2.be0ab274.chunk.js",
-    "static/js/main.22acd8a5.chunk.js"
+    "static/js/2.54fcdb63.chunk.js",
+    "static/js/main.7dab6cdf.chunk.js"
   ]
 }
