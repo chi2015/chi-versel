@@ -5,10 +5,16 @@
 /**
  * Texture key for the current level's theme: "<key>-<theme>" if that texture
  * exists (e.g. 'crusher-ice' in the ice cave), otherwise the shared key.
+ * Stage 10 themes fall back along THEME_FALLBACK first (the moon cave borrows
+ * the Moon's art, then the spaceship's), so they only redraw what differs.
  */
+const THEME_FALLBACK = { orbit: 'space', moon: 'space', mooncave: 'moon', lab: 'space' };
 function themeTex(scene, key) {
-  const k = `${key}-${scene.theme}`;
-  return scene.textures.exists(k) ? k : key;
+  for (let t = scene.theme; t; t = THEME_FALLBACK[t]) {
+    const k = `${key}-${t}`;
+    if (scene.textures.exists(k)) return k;
+  }
+  return key;
 }
 
 // ---------------------------------------------------------------- Player
@@ -3308,6 +3314,447 @@ function spawnSpaceDecor(scene, type, col, row) {
   else if (type === 'reactor') {
     const img = scene.add.image(x, (row + 1) * TILE_SIZE, 'space-reactor').setOrigin(0.5, 1).setDepth(1);
     scene.tweens.add({ targets: img, alpha: { from: 1, to: 0.86 }, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+}
+
+// ============================================================================
+// Stage 10 (open space, the Moon, the moon cave, the secret lab)
+// ============================================================================
+
+// ---------------------------------------------------------------- Meteor shower
+// While the frog is near its stretch of ground, a meteor comes down every
+// ~periodMs: a red mark blinks where it will land (usually close to the frog),
+// the rock streaks in from the upper right, and the impact hurts anything near.
+// Rooftops and ledges catch meteors too, so standing under cover is safe.
+class MeteorShower {
+  constructor(scene, x0, x1, periodMs) {
+    this.scene = scene;
+    this.x0 = x0; this.x1 = x1; this.periodMs = periodMs;
+    this.nextAt = 0;
+    this.rocks = [];
+    for (let i = 0; i < 3; i++) {
+      this.rocks.push({
+        on: false, t0: 0, tx: 0, ty: 0,
+        img: scene.add.image(0, 0, 'meteor').setDepth(4).setVisible(false),
+        mark: scene.add.image(0, 0, 'meteor-mark').setDepth(1).setVisible(false),
+      });
+    }
+  }
+
+  /** Top of the first solid tile or ledge in this column (px), or -1 over a chasm. */
+  groundY(x) {
+    const L = this.scene.level, c = Math.floor(x / TILE_SIZE);
+    if (c < 0 || c >= L.cols) return -1;
+    for (let r = 0; r < L.rows; r++) {
+      const t = L.grid[r][c];
+      if (t !== TILE.EMPTY && t !== TILE.LADDER) return r * TILE_SIZE;
+    }
+    return -1;
+  }
+
+  update(time, player) {
+    const p = player;
+    if (p.alive && time >= this.nextAt && p.x > this.x0 - 200 && p.x < this.x1 + 200) {
+      this.nextAt = time + this.periodMs * (0.75 + Math.random() * 0.5);
+      let r = null;
+      for (let i = 0; i < this.rocks.length; i++) if (!this.rocks[i].on) { r = this.rocks[i]; break; }
+      const inside = p.x > this.x0 && p.x < this.x1;
+      for (let tries = 0; r && tries < 4; tries++) {
+        const want = inside && Math.random() < 0.7 ? p.x + Phaser.Math.Between(-100, 100) : Phaser.Math.Between(this.x0, this.x1);
+        const tx = Phaser.Math.Clamp(want, this.x0, this.x1), ty = this.groundY(tx);
+        if (ty < 0) continue;
+        r.on = true; r.t0 = time; r.tx = tx; r.ty = ty;
+        r.img.setVisible(true);
+        r.mark.setPosition(tx, ty - 3).setVisible(true);
+        const v = this.scene.cameras.main.worldView;
+        if (tx > v.x - 60 && tx < v.right + 60) SFX.meteor();
+        break;
+      }
+    }
+    for (let i = 0; i < this.rocks.length; i++) {
+      const r = this.rocks[i];
+      if (!r.on) continue;
+      const k = (time - r.t0) / MOON.meteorFallMs;
+      if (k >= 1) { this.impact(r, p); continue; }
+      r.img.setPosition(r.tx + (1 - k) * 220, r.ty - 14 - (1 - k) * 440);
+      r.mark.setVisible(Math.floor(time / 90) % 2 === 0).setScale(0.6 + 0.4 * k);
+      if (p.alive && Math.abs(p.x - r.img.x) < 18 && Math.abs(p.y - r.img.y) < 22) p.hurt(r.img.x);
+    }
+  }
+
+  impact(r, p) {
+    r.on = false;
+    r.img.setVisible(false); r.mark.setVisible(false);
+    const fx = this.scene.add.image(r.tx, r.ty - 10, 'meteor-boom').setDepth(5).setScale(0.4);
+    this.scene.tweens.add({ targets: fx, scale: 1.3, alpha: 0, duration: 380, onComplete: () => fx.destroy() });
+    const v = this.scene.cameras.main.worldView;
+    if (r.tx > v.x - 40 && r.tx < v.right + 40 && r.ty > v.y - 40 && r.ty < v.bottom + 40) {
+      SFX.boom();
+      this.scene.cameras.main.shake(120, 0.004);
+    }
+    const b = p.body;
+    if (p.alive && Math.abs(p.x - r.tx) < MOON.meteorRadius && b.bottom > r.ty - 48 && b.top < r.ty + 8) p.hurt(r.tx);
+  }
+}
+
+// ---------------------------------------------------------------- Boss: Professor Krank
+// Stage 10 boss, 6 stomps. A mad scientist in a hover-pod who wants to blow up
+// the Earth with his Doomsday Ray (touching the pod hurts). His turns rotate,
+// with a visit to a console every other turn:
+//   flasks:  winds up, then lobs 3 acid flasks (5 enraged) that burst into
+//            puddles which hurt for a moment
+//   zap:     points at the half of the floor the frog is on; it sparks, then is
+//            electrified for a second (get onto a catwalk). Enraged: then the
+//            other half too. The zap also fries his own slime blobs
+//   blobs:   drops 2 slime blobs (never more than 3 about)
+//   console: lands at the console at the end away from the frog and charges
+//            the Doomsday Ray, back to the room: the only time he can be stomped
+// At 2 HP he enrages: faster, shorter wind-ups and console visits.
+class MadScientist extends Phaser.Physics.Arcade.Sprite {
+  constructor(scene, x, y, minX, maxX, triggerX) {
+    super(scene, x, y, 'prof-idle');
+    this.scene = scene;
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setSize(54, 60).setOffset(15, 24);   // 84x88 texture: head, shoulders and pod
+    this.body.setAllowGravity(false);
+    this.setDepth(5);
+    this.minX = minX + 16; this.maxX = maxX - 16; this.triggerX = triggerX;
+    this.floorX0 = minX - 64; this.floorX1 = maxX + 96;   // the chamber floor (zap zones)
+    this.hoverY = y; this.floorY = y + 300;
+    this.maxHealth = 6;
+    this.health = 6;
+    this.dir = -1;
+    this.mode = 'sleep';
+    this.modeUntil = 0;
+    this.invulnerableUntil = 0;
+    this.flashUntil = 0;
+    this.hurtUntil = 0;
+    this.dead = false;
+    this.enraged = false;
+    this.attackIndex = 0;
+    this.doom = 0;          // Doomsday Ray charge, % (only for show)
+    this.lastSpark = 0;
+    this.zoneX0 = 0; this.zoneX1 = 0; this.zapSecond = false;
+    this.summons = [];
+    this.zapFx = scene.add.tileSprite(0, 0, 32, 28, 'zap-floor').setOrigin(0, 1).setDepth(4).setVisible(false);
+    this.projectiles = scene.physics.add.group({ allowGravity: false });
+    for (let i = 0; i < 8; i++) {
+      const o = this.projectiles.create(-200, -200, 'flask');
+      o.body.setSize(12, 14);
+      o.expireAt = 0;
+      this.hideFlask(o);
+    }
+    this.puddles = [];
+    for (let i = 0; i < 6; i++) {
+      this.puddles.push({ img: scene.add.image(-200, -200, 'acid-puddle').setOrigin(0.5, 1).setDepth(3).setVisible(false), x: 0, y: 0, until: 0 });
+    }
+  }
+
+  /** floorY / hoverY: px of the chamber floor's surface and of the hover height. */
+  setArena(floorY, hoverY) { this.floorY = floorY; this.hoverY = hoverY; }
+
+  get pauseMs() { return this.enraged ? 800 : 1300; }
+  get consoleMs() { return this.enraged ? 2300 : 3200; }
+  get flySpeed() { return this.enraged ? 320 : 240; }
+  get landedY() { return this.floorY - 40; }   // sprite centre when the pod sits on the floor
+
+  isInvulnerable(time) { return time < this.invulnerableUntil; }
+  canBeStomped(time) { return this.mode === 'console' && !this.isInvulnerable(time); }
+  setMode(mode, ms, time) { this.mode = mode; this.modeUntil = time + ms; }
+  face(px) { if (Math.abs(px - this.x) > 4) this.dir = px < this.x ? -1 : 1; }
+
+  hideFlask(o) {
+    o.on = false;
+    o.setActive(false).setVisible(false);
+    o.body.enable = false;
+    o.body.setAllowGravity(false);
+    o.setVelocity(0, 0);
+    o.setAngularVelocity(0);
+  }
+
+  /** A flask hit the frog (MainScene's overlap). */
+  retireProjectile(o) {
+    if (o.on) this.splash(o.x, o.y);
+    this.hideFlask(o);
+  }
+
+  /** Velocity toward a point; true once there. */
+  flyTo(tx, ty, speed) {
+    const dx = tx - this.x, dy = ty - this.y, d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 5) { this.setVelocity(0, 0); return true; }
+    const v = Math.min(speed, d * 8);
+    this.setVelocity((dx / d) * v, (dy / d) * v);
+    return false;
+  }
+
+  update(time, player) {
+    if (this.dead) return;
+    // flasks burst on the floor or on a catwalk
+    const fl = this.projectiles.getChildren();
+    for (let i = 0; i < fl.length; i++) {
+      const o = fl[i];
+      if (!o.on) continue;
+      if (time > o.expireAt || o.x < this.floorX0 - 60 || o.x > this.floorX1 + 60) this.hideFlask(o);
+      else if (o.body.velocity.y > 0 && (o.y >= this.floorY - 8 || this.scene.hasGround(o.x, o.y + 8))) this.burst(o, time);
+    }
+    const b = player.body;
+    for (let i = 0; i < this.puddles.length; i++) {
+      const pd = this.puddles[i];
+      if (!pd.until) continue;
+      if (time >= pd.until) { pd.until = 0; pd.img.setVisible(false); continue; }
+      pd.img.setAlpha(time > pd.until - 300 ? (pd.until - time) / 300 : 1);
+      pd.img.scaleX = 1 + Math.sin(time / 90) * 0.06;
+      if (player.alive && b.bottom > pd.y - 12 && b.bottom < pd.y + 4 && Math.abs(player.x - pd.x) < 26) player.hurt(pd.x);
+    }
+
+    switch (this.mode) {
+      case 'sleep':
+        this.setVelocity(0, 0);
+        if (player.alive && player.x > this.triggerX) {
+          SFX.laugh();
+          this.scene.cameras.main.shake(300, 0.006);
+          this.setMode('hover', 1800, time);
+          this.scene.events.emit('bossAwake', this.health, this.maxHealth);
+        }
+        break;
+      case 'hover': {
+        this.face(player.x);
+        const tx = Phaser.Math.Clamp(player.x, this.minX, this.maxX);
+        this.setVelocityX(Math.abs(tx - this.x) > 12 ? Math.sign(tx - this.x) * (this.enraged ? 110 : 75) : 0);
+        this.setVelocityY(Phaser.Math.Clamp((this.hoverY + Math.sin(time / 380) * 14 - this.y) * 4, -220, 220));
+        if (time >= this.modeUntil) this.startAttack(time, player);
+        break;
+      }
+      case 'flaskWind':
+      case 'blobWind':
+        this.setVelocity(0, 0);
+        this.face(player.x);
+        if (time >= this.modeUntil) {
+          if (this.mode === 'flaskWind') this.throwFlasks(time, player); else this.dropBlobs();
+          this.setMode('hover', this.pauseMs, time);
+        }
+        break;
+      case 'zapWind':
+        this.setVelocity(0, 0);
+        this.face((this.zoneX0 + this.zoneX1) / 2);
+        this.showZap(time, false);
+        if (time >= this.modeUntil) { this.setMode('zap', 1000, time); SFX.beam(); this.scene.cameras.main.shake(400, 0.005); }
+        break;
+      case 'zap':
+        this.showZap(time, true);
+        if (player.alive && b.bottom > this.floorY - 6 && player.x > this.zoneX0 && player.x < this.zoneX1) player.hurt(player.x + (player.x < this.x ? 1 : -1));
+        for (let i = 0; i < this.summons.length; i++) {
+          const s = this.summons[i];
+          if (s.active && !s.dead && s.body.bottom > this.floorY - 6 && s.x > this.zoneX0 && s.x < this.zoneX1) s.stomp();
+        }
+        if (time >= this.modeUntil) {
+          this.zapFx.setVisible(false);
+          if (this.enraged && !this.zapSecond) {
+            // ... and now the other half
+            this.zapSecond = true;
+            const mid = (this.zoneX0 === this.floorX0) ? this.zoneX1 : this.zoneX0;
+            if (this.zoneX0 === this.floorX0) { this.zoneX0 = mid; this.zoneX1 = this.floorX1; } else { this.zoneX0 = this.floorX0; this.zoneX1 = mid; }
+            SFX.whistle();
+            this.setMode('zapWind', 650, time);
+          } else this.setMode('hover', this.pauseMs, time);
+        }
+        break;
+      case 'flyConsole':
+        // along the ceiling first, then straight down onto the console's landing pad
+        if (Math.abs(this.x - this.landX) > 8) this.flyTo(this.landX, this.hoverY, this.flySpeed);
+        else if (this.flyTo(this.landX, this.landedY, this.flySpeed) || time >= this.modeUntil) {
+          this.setVelocity(0, 0);
+          this.dir = this.landX < (this.minX + this.maxX) / 2 ? -1 : 1;   // facing the console, back to the room
+          this.setMode('console', this.consoleMs, time);
+          this.doom = Math.min(99, this.doom + 17);
+          SFX.cast();
+          this.scene.events.emit('bossTaunt', `DOOMSDAY RAY CHARGING: ${this.doom}%`);
+        }
+        break;
+      case 'console':
+        this.setVelocity(0, 0);
+        if (Math.floor(time / 260) !== this.lastSpark) {
+          this.lastSpark = Math.floor(time / 260);
+          this.spark(this.x + this.dir * 40, this.y - 6 + Phaser.Math.Between(-10, 10));
+        }
+        if (time >= this.modeUntil) { SFX.laugh(); this.setMode('hover', this.pauseMs, time); }
+        break;
+      default:
+        break;
+    }
+
+    const wind = this.mode === 'flaskWind' || this.mode === 'blobWind' || this.mode === 'zapWind';
+    this.setTexture(time < this.hurtUntil ? 'prof-hurt'
+      : this.mode === 'console' ? 'prof-console'
+        : wind || this.mode === 'zap' ? 'prof-throw' : 'prof-idle');
+    this.setFlipX(this.dir < 0);
+    this.angle = this.mode === 'hover' || this.mode === 'sleep' ? Math.sin(time / 300) * 3 : 0;
+    if (time < this.flashUntil) this.setTintFill(0xffffff);
+    else if (wind && Math.floor(time / 90) % 2) this.setTint(0xffa080);
+    else if (this.enraged && Math.floor(time / 160) % 2) this.setTint(0xff8a7a);
+    else this.clearTint();
+    this.setAlpha(this.isInvulnerable(time) && Math.floor(time / 70) % 2 === 0 ? 0.4 : 1);
+  }
+
+  /** The zap strip along the floor: a flickering warning, then live. */
+  showZap(time, live) {
+    this.zapFx.setVisible(live || Math.floor(time / 80) % 2 === 0)
+      .setPosition(this.zoneX0, this.floorY).setSize(this.zoneX1 - this.zoneX0, 28).setAlpha(live ? 1 : 0.4);
+    this.zapFx.tilePositionX = time * (live ? 0.5 : 0.1);
+    this.zapFx.scaleY = live ? (Math.floor(time / 50) % 2 ? 1.15 : 0.9) : 0.45;
+  }
+
+  spark(x, y) {
+    const img = this.scene.add.image(x, y, 'lab-spark').setDepth(6).setScale(0.6);
+    this.scene.tweens.add({ targets: img, scale: 1.2, alpha: 0, angle: 90, duration: 260, onComplete: () => img.destroy() });
+  }
+
+  splash(x, y) {
+    const img = this.scene.add.image(x, y, 'acid-splash').setDepth(6).setScale(0.5);
+    this.scene.tweens.add({ targets: img, scale: 1.2, alpha: 0, y: y - 8, duration: 300, onComplete: () => img.destroy() });
+  }
+
+  startAttack(time, player) {
+    const kind = ['flasks', 'console', 'zap', 'console', 'blobs', 'console'][this.attackIndex % 6];
+    this.attackIndex += 1;
+    const mid = (this.minX + this.maxX) / 2;
+    if (kind === 'flasks') { SFX.cast(); this.setMode('flaskWind', this.enraged ? 400 : 650, time); }
+    else if (kind === 'blobs') { SFX.rumble(); this.setMode('blobWind', 550, time); }
+    else if (kind === 'zap') {
+      SFX.whistle();
+      this.zapSecond = false;
+      if (player.x < mid) { this.zoneX0 = this.floorX0; this.zoneX1 = mid; } else { this.zoneX0 = mid; this.zoneX1 = this.floorX1; }
+      this.setMode('zapWind', this.enraged ? 750 : 1000, time);
+    } else {
+      SFX.whistle();
+      this.landX = player.x < mid ? this.maxX : this.minX;
+      this.setMode('flyConsole', 8000, time);
+    }
+  }
+
+  throwFlasks(time, player) {
+    const n = this.enraged ? 5 : 3, flight = 0.95, g = 650;
+    const list = this.projectiles.getChildren();
+    let k = 0;
+    for (let i = 0; i < list.length && k < n; i++) {
+      const o = list[i];
+      if (o.on) continue;
+      const tx = Phaser.Math.Clamp(player.x + (k - (n - 1) / 2) * 64, this.floorX0 + 20, this.floorX1 - 20);
+      const sx = this.x + this.dir * 20, sy = this.y - 10;
+      o.on = true;
+      o.setActive(true).setVisible(true);
+      o.body.enable = true;
+      o.body.reset(sx, sy);
+      o.body.setAllowGravity(true);
+      o.body.setGravityY(g);
+      // aimed to come down on the floor after `flight` seconds
+      o.setVelocity((tx - sx) / flight, (this.floorY - 8 - sy - 0.5 * g * flight * flight) / flight);
+      o.setAngularVelocity(this.dir * 420);
+      o.expireAt = time + 4000;
+      k++;
+    }
+    SFX.shoot();
+  }
+
+  burst(o, time) {
+    const x = o.x, y = o.y >= this.floorY - 8 ? this.floorY : Math.floor((o.y + 8) / TILE_SIZE) * TILE_SIZE;
+    this.hideFlask(o);
+    this.splash(x, y - 6);
+    SFX.glass();
+    for (let i = 0; i < this.puddles.length; i++) {
+      const pd = this.puddles[i];
+      if (pd.until) continue;
+      pd.x = x; pd.y = y; pd.until = time + 1400;
+      pd.img.setPosition(x, y + 2).setVisible(true).setAlpha(1);
+      break;
+    }
+  }
+
+  dropBlobs() {
+    this.summons = this.summons.filter((s) => s.active && !s.dead);
+    for (let k = 0; k < 2 && this.summons.length < 3; k++) {
+      this.summons.push(this.scene.spawnBlob(this.x + (k ? 22 : -22), this.y + 30, this.floorX0 + 16, this.floorX1 - 16));
+    }
+    SFX.plop();
+  }
+
+  hit(time) {
+    if (this.dead || !this.canBeStomped(time)) return false;
+    this.health -= 1;
+    SFX.stomp();
+    this.invulnerableUntil = time + 1000;
+    this.flashUntil = time + 120;
+    this.hurtUntil = time + 700;
+    this.doom = Math.max(0, this.doom - 10);
+    this.scene.cameras.main.shake(150, 0.007);
+    this.scene.events.emit('bossHit', this.health, this.maxHealth);
+    if (this.health <= 0) { this.die(); return true; }
+    if (!this.enraged && this.health <= 2) {
+      this.enraged = true;
+      SFX.roar();
+      this.scene.cameras.main.shake(350, 0.012);
+      this.scene.events.emit('bossEnraged');
+    }
+    this.setMode('hover', this.pauseMs, time);   // takes off again
+    return true;
+  }
+
+  die() {
+    this.dead = true;
+    this.body.enable = false;
+    this.zapFx.destroy();
+    this.projectiles.getChildren().forEach((o) => this.hideFlask(o));
+    this.puddles.forEach((pd) => pd.img.destroy());
+    this.summons.forEach((s) => { if (s.active && !s.dead) s.stomp(); });
+    this.clearTint();
+    this.setAlpha(1).setTexture('prof-hurt');
+    SFX.gameover(); SFX.boom();
+    // the pod sputters and spins away out of the chamber
+    this.scene.tweens.add({
+      targets: this, angle: 540, x: this.x - this.dir * 140, y: this.y - 380, scale: 0.4, alpha: 0, duration: 1600, ease: 'Quad.easeIn',
+      onComplete: () => {
+        this.scene.events.emit('bossDefeated');
+        this.destroy();
+      },
+    });
+  }
+}
+
+// ---------------------------------------------------------------- Stage 10 decor helper (cell coords)
+// orbit:    'torch' -> beacon, 'window' -> porthole (on a module), 'satellite', 'antenna', 'solar'
+// moon:     'lander', 'flag', 'dish', 'rock', 'rock-small' (standing on the cell's floor), 'window'
+// mooncave: 'torch' -> glowing crystal, 'glyph' -> crystal vein in the rock
+// lab:      'torch' -> lamp, 'glyph' -> specimen tube, 'console', 'doom' (Doomsday Ray), 'earthwin'
+function spawnStage10Decor(scene, theme, type, col, row) {
+  const x = col * TILE_SIZE + 16, y = row * TILE_SIZE + 16, floorY = (row + 1) * TILE_SIZE;
+  const pulse = (img, from, ms) => scene.tweens.add({ targets: img, alpha: { from, to: 1 }, duration: ms + ((col * 37 + row * 11) % 500), yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  if (type === 'window') { scene.add.image(x, y, 'porthole').setDepth(1); return; }
+  if (theme === 'orbit') {
+    if (type === 'torch') {
+      scene.add.image(x, floorY + 1, 'beacon').setOrigin(0.5, 1).setDepth(-2);
+      const light = scene.add.image(x, floorY - 27, 'beacon-light').setDepth(-1).setBlendMode(Phaser.BlendModes.ADD);
+      scene.tweens.add({ targets: light, alpha: { from: 0.15, to: 1 }, duration: 500, yoyo: true, repeat: -1, hold: 300 });
+    } else if (type === 'satellite') {
+      const img = scene.add.image(x, y, 'satellite').setDepth(-6).setAlpha(0.85);
+      scene.tweens.add({ targets: img, angle: { from: -6, to: 6 }, duration: 5000, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    } else if (type === 'antenna') scene.add.image(x, floorY + 1, 'antenna').setOrigin(0.5, 1).setDepth(-2);
+    else if (type === 'solar') scene.add.image(x, y, 'solar-array').setDepth(-6).setAlpha(0.8);
+  } else if (theme === 'moon') {
+    const img = scene.add.image(x, floorY + 3, `moon-${type}`).setOrigin(0.5, 1).setDepth(-2);
+    if (type === 'flag') scene.tweens.add({ targets: img, scaleX: { from: 1, to: 0.94 }, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    if (type === 'dish') scene.tweens.add({ targets: img, angle: { from: -4, to: 4 }, duration: 3600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  } else if (theme === 'mooncave') {
+    if (type === 'torch') {
+      pulse(scene.add.image(x, y, 'crystal-glow-moon').setDepth(-3).setBlendMode(Phaser.BlendModes.ADD), 0.5, 1300);
+      scene.add.image(x, y + 2, 'moon-crystal').setDepth(-2);
+    } else if (type === 'glyph') scene.add.image(x, y, 'cave-vein').setDepth(-3).setAlpha(0.9);
+  } else if (theme === 'lab') {
+    if (type === 'torch') scene.add.image(x, y, 'lab-lamp').setDepth(-3);
+    else if (type === 'glyph') pulse(scene.add.image(x, y + 8, 'specimen-tube').setDepth(-2), 0.85, 1500);
+    else if (type === 'console') scene.add.image(x, floorY + 1, 'lab-console').setOrigin(0.5, 1).setDepth(-2);
+    else if (type === 'doom') pulse(scene.add.image(x, floorY + 1, 'doom-cannon').setOrigin(0.5, 1).setDepth(-4), 0.8, 900);
+    else if (type === 'earthwin') scene.add.image(x, y, 'earth-window').setDepth(-6);
   }
 }
 

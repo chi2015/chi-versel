@@ -367,6 +367,8 @@ const TREASURES = {
   goblet: { score: 2500, name: 'GOLDEN GOBLET' },
   chest: { score: 3000, name: 'TREASURE CHEST' },
   crown: { score: 5000, name: 'GOLD CROWN' },
+  moonstone: { score: 2500, name: 'MOON CRYSTAL' },   // Stage 10 moon cave
+  starcore: { score: 5000, name: 'STAR CORE' },
 };
 
 // Stage 5 mechanics tuning
@@ -401,6 +403,14 @@ const SPACE = {
   beltPush: 380,         // px/s² a conveyor drifts an idle frog with (up to DESERT.gustDriftMax)
   beltSpeed: 60,         // px/s added to / taken off the top run speed on a belt
   laserOnMs: 1400, laserOffMs: 1700, laserWarnMs: 500,   // warning flicker = the end of the off time
+};
+
+// Stage 10: open space, the Moon, the moon cave, the secret lab
+const MOON = {
+  orbitGravMul: 0.55,    // gravity scale on the space walk (a held jump rises ~6.5 tiles instead of ~3.6)
+  moonGravMul: 0.65,     // gravity scale on the Moon and in the moon cave (~5.5 tiles)
+  meteorFallMs: 900,     // a meteor's target mark blinks this long, then it hits
+  meteorRadius: 40,      // px around the impact point that hurts
 };
 
 // Physics tuning — floaty Superfrog-style arc

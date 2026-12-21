@@ -138,7 +138,7 @@ const SPACE_HALLS = {
 const mirrorSpaceChar = (k) => ({ '>': '<', '<': '>', '{': '}', '}': '{' }[k] || k);
 
 /**
- * Build a ship. spec: { number, title, sections, arena, boss }.
+ * Build a ship. spec: { number, title, sections, arena, boss, theme } (theme: 'space', or 'lab' for 10-4).
  *   section: { dir: 'up' | 'down', decks: [room x3 in travel order], ... } or { dir, hall: name }
  *     deck room: 'name' or 'field:a'
  *     turrets: [[deck (travel order 0-2), 'L' | 'R']] — in a bulkhead, firing along that deck's floor
@@ -224,7 +224,7 @@ function buildSpaceship(spec) {
 
   const x0 = n * SPACE_W;
   const boss = spec.boss && Object.assign({}, spec.boss, { minCol: x0 + spec.boss.minCol, maxCol: x0 + spec.boss.maxCol, triggerCol: x0 + spec.boss.triggerCol });
-  const level = parsePyramidMap(map.map((row) => row.join('')), { number: spec.number, title: spec.title, theme: 'space', movers, gravs, boss });
+  const level = parsePyramidMap(map.map((row) => row.join('')), { number: spec.number, title: spec.title, theme: spec.theme || 'space', movers, gravs, boss });
   decor.forEach((d) => level.entities.decor.push(d));
   level.shipMap = map.map((row) => row.join(''));   // the final character map (handy when debugging)
   return level;

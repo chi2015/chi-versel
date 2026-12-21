@@ -28,6 +28,11 @@
 //   |  laser barrier (emitter cell, beam down to the floor)   { }  conveyor belt
 //     floor (solid, moves left / right); m/k/v = robot / cleaner bot / drone;
 //     meta.gravs = gravity fields [{ c0, c1, r0, r1 }]
+// Stage 10 (level10.js) adds themes 'orbit' (open space), 'moon', 'mooncave' and
+//   'lab' (m/k/v = alien / moon rover, moon grub or slime blob / UFO or drone), plus:
+//   M  metal station block (solid, TILE.CAVE) when meta.metal is set
+//   X  floor hatch: solid until every coin of its cave layer is collected -> entities.hatches
+//   $ Q in the moon cave are a moon crystal / the star core
 // New entity lists: darts, crushers, levers, gates, fakeWalls (+ Stage 2's
 // quicksand / crumbles); crawlers[].kind 'mummy' | 'scarab', flyers[].kind 'bat'.
 //
@@ -60,16 +65,21 @@ function parsePyramidMap(map, meta) {
     ice: { m: 'golem', k: 'penguin', v: 'icebat' },
     castle: { m: 'knight', k: 'rat', v: 'ghost' },
     space: { m: 'robot', k: 'vacbot', v: 'drone' },
+    orbit: { m: 'alien', k: 'rover', v: 'ufo' },
+    moon: { m: 'alien', k: 'rover', v: 'ufo' },
+    mooncave: { m: 'alien', k: 'grub', v: 'ufo' },
+    lab: { m: 'robot', k: 'blob', v: 'drone' },
   }[theme];
   const ch = (r, c) => (r < 0 || r >= rows || c < 0 || c >= cols ? '#' : map[r][c]);
-  const SOLID = '#><={}';
+  const SOLID = meta.metal ? '#><={}M' : '#><={}';
   const isSolid = (r, c) => SOLID.includes(ch(r, c));
   const grid = [];
   for (let r = 0; r < rows; r++) {
     const row = [];
     for (let c = 0; c < cols; c++) {
       const k = ch(r, c);
-      if (isSolid(r, c)) row.push(isSolid(r - 1, c) ? TILE.DIRT : TILE.GRASS); // GRASS = brick with a lit top edge
+      if (k === 'M' && meta.metal) row.push(TILE.CAVE);
+      else if (isSolid(r, c)) row.push(isSolid(r - 1, c) ? TILE.DIRT : TILE.GRASS); // GRASS = brick with a lit top edge
       else if (k === '-') row.push(TILE.ISLAND);
       else if (k === 'H') row.push(TILE.LADDER);
       else row.push(TILE.EMPTY);
@@ -84,8 +94,9 @@ function parsePyramidMap(map, meta) {
     iceFloors: [], logs: (meta.movers || []).map((m) => Object.assign({ key: 'ice-slider-2', width: 2 }, m)),
     rafts: [], pendulums: [], lasers: [], belts: [], gravs: meta.gravs || [],
   };
-  const standable = (r, c) => !isSolid(r, c) && !'ABC*~'.includes(ch(r, c))
-    && (isSolid(r + 1, c) || ch(r + 1, c) === '-' || 'ABC'.includes(ch(r + 1, c)));
+  if (theme === 'mooncave') entities.hatches = [];
+  const standable = (r, c) => !isSolid(r, c) && !'ABC*~X'.includes(ch(r, c))
+    && (isSolid(r + 1, c) || ch(r + 1, c) === '-' || 'ABCX'.includes(ch(r + 1, c)));
   // walkers patrol along their floor until a wall, gate, drop or hazard pit
   const walkBounds = (r, c) => {
     let a = c, b = c;
@@ -106,8 +117,9 @@ function parsePyramidMap(map, meta) {
       if (k === 'o') entities.coins.push({ col: c, row: r });
       else if (k === 'f') entities.fruits.push({ col: c, row: r, type: ['apple', 'banana', 'cherry'][(r + c) % 3] });
       else if (k === 'u') entities.mushrooms.push({ col: c, row: r });
-      else if (k === '$') entities.treasures.push({ col: c, row: r, type: ['emerald', 'ruby', 'sapphire'][(r * 7 + c) % 3] });
-      else if (k === 'Q') entities.treasures.push({ col: c, row: r, type: 'crown' });
+      else if (k === '$') entities.treasures.push({ col: c, row: r, type: theme === 'mooncave' ? 'moonstone' : ['emerald', 'ruby', 'sapphire'][(r * 7 + c) % 3] });
+      else if (k === 'Q') entities.treasures.push({ col: c, row: r, type: theme === 'mooncave' ? 'starcore' : 'crown' });
+      else if (k === 'X' && entities.hatches) entities.hatches.push({ col: c, row: r });
       else if (k === 'U') entities.treasures.push({ col: c, row: r, type: 'goblet' });
       else if (k === 'Y') entities.pendulums.push({ col: c, row: r });
       else if (k === 'L') {

@@ -418,4 +418,6 @@ function generateAllTextures(scene) {
   generateMountainTextures(scene);
   generateCastleTextures(scene);
   generateSpaceTextures(scene);
+  generateMoonTextures(scene);   // Stage 10 (after the space art: it reuses some of it)
+  generateLabTextures(scene);
 }

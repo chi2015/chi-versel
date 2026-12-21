@@ -19,7 +19,7 @@ class MainScene extends Phaser.Scene {
       'treasuresGroup', 'wormsGroup', 'cloudLayer', 'mountainLayer', 'duneLayer', 'mesaLayer', 'hazeLayer',
       'pyramidBg', 'riverHills', 'riverTrees', 'barrelsGroup', 'bouncersGroup', 'seaFar', 'farShips', 'pendingBounce',
       'boss', 'bossName', 'bossHint', 'lastSafe', 'iceGrid', 'peaksLayer', 'ridgeLayer', 'snowFar', 'snowNear', 'castleHills',
-      'starsLayer', 'beltGrid'].forEach((k) => { this[k] = null; });
+      'starsLayer', 'beltGrid', 'beltLayer', 'moonFar', 'moonNear', 'hatchGroup', 'bandLeft'].forEach((k) => { this[k] = null; });
     // Same reason: listeners added below are removed when the level shuts down,
     // or they would pile up (and e.g. pay the boss bonus once per restart).
     this.levelListeners = [];
@@ -79,11 +79,17 @@ class MainScene extends Phaser.Scene {
     this.lasers = [];
     this.gravFields = [];  // { x0, x1, y0, y1, img }
     this.belts = [];       // { img, dir }
+    // Stage 10 (space, the Moon)
+    this.meteorShowers = [];
+    this.hatches = {};     // cave layer -> [hatch images]
+    this.nextHatchHintAt = 0;
     this.seaStrips = [];
     this.inSandSince = 0;
     this.spikesGroup = this.physics.add.staticGroup();
 
     this.spawnEntities(level);
+    // Stage 9 machinery (lasers, gravity fields, belts) also turns up on Stage 10
+    this.shipTech = this.theme === 'space' || this.lasers.length > 0 || this.gravFields.length > 0 || this.belts.length > 0;
 
     // ---- player ----
     const start = level.entities.playerStart;
@@ -126,6 +132,7 @@ class MainScene extends Phaser.Scene {
       this.addScore(100);
       this.coinsLeft -= 1;
       this.hud.setCoinsLeft(this.coinsLeft);
+      if (c.band !== undefined && this.bandLeft) this.onBandCoin(c.band);
       this.checkDoorUnlock();
     }, undefined, this);
 
@@ -197,9 +204,9 @@ class MainScene extends Phaser.Scene {
           level.waterRow * T,
         );
       }
-      if (this.boss instanceof Pharaoh) {
-        // it walks the chamber's tiers, and its summoned scarabs land on them too
-        this.physics.add.collider(this.boss, this.islandLayer, null, this.oneWayProcess, this);
+      if (this.boss instanceof Pharaoh || this.boss instanceof MadScientist) {
+        // it walks the chamber's tiers, and its summoned scarabs land on them too (Professor Krank: slime blobs)
+        if (this.boss instanceof Pharaoh) this.physics.add.collider(this.boss, this.islandLayer, null, this.oneWayProcess, this);
         this.summonsGroup = this.physics.add.group();
         this.physics.add.collider(this.summonsGroup, this.solidLayer);
         this.physics.add.collider(this.summonsGroup, this.islandLayer, null, this.oneWayProcess, this);
@@ -253,6 +260,17 @@ class MainScene extends Phaser.Scene {
       this.physics.add.collider(this.crawlersGroup, this.gatesGroup);
       if (this.dartsGroup) this.physics.add.collider(this.dartsGroup, this.gatesGroup, (d) => this.retireDart(d));
     }
+    // ---- Stage 10: moon cave hatches (solid floor until their layer's coins are all collected) ----
+    if (this.hatchGroup) {
+      this.physics.add.collider(this.player, this.hatchGroup, (p, h) => {
+        if (!p.body.blocked.down && !p.body.touching.down) return;
+        if (this.time.now < this.nextHatchHintAt) return;
+        this.nextHatchHintAt = this.time.now + 2500;
+        const n = this.bandLeft[h.band];
+        this.hud.flashMessage(`HATCH LOCKED: ${n} coin${n === 1 ? '' : 's'} left on this level`, 1800);
+      });
+      this.physics.add.collider(this.crawlersGroup, this.hatchGroup);
+    }
 
     // ---- camera ----
     const cam = this.cameras.main;
@@ -302,13 +320,15 @@ class MainScene extends Phaser.Scene {
     this.listen(this.events, 'leverPulled', (id) => this.openGates(id));
     this.listen(this.events, 'bossEnraged', () => this.hud.flashMessage(`${this.bossName.toUpperCase()} IS ENRAGED!`, 1800));
     this.listen(this.events, 'bossHit', (health) => this.hud.setBossHealth(health));
+    this.listen(this.events, 'bossTaunt', (text) => this.hud.flashMessage(text, 1500));
     this.listen(this.events, 'bossDefeated', () => {
       this.bossDefeated = true;
       this.bossDefeatedAt = this.time.now;
       this.addScore(5000);
+      const won = (level.entities.boss && level.entities.boss.defeatText) || 'BOSS DEFEATED!';
       this.hud.flashMessage(this.coinsLeft > 0
-        ? `BOSS DEFEATED! Collect ${this.coinsLeft} more coin${this.coinsLeft === 1 ? '' : 's'}!`
-        : 'BOSS DEFEATED!', 2500);
+        ? `${won} Collect ${this.coinsLeft} more coin${this.coinsLeft === 1 ? '' : 's'}!`
+        : won, 2500);
       this.checkDoorUnlock();
     });
   }
@@ -335,6 +355,25 @@ class MainScene extends Phaser.Scene {
     const justBeatBoss = this.bossDefeated && this.time.now - this.bossDefeatedAt < 500;
     this.time.delayedCall(justBeatBoss ? 2600 : 0, () => {
       if (!this.gameEnded) this.hud.flashMessage('DOOR UNLOCKED! Head to the exit!', 2500);
+    });
+  }
+
+  /** Stage 10 moon cave: a coin of cave layer `band` was collected; the last one opens that layer's hatch. */
+  onBandCoin(band) {
+    this.bandLeft[band] -= 1;
+    if (this.bandLeft[band] > 0) return;
+    this.openHatch(band);
+  }
+
+  openHatch(band) {
+    const imgs = this.hatches[band] || [];
+    if (!imgs.length) return;
+    SFX.gate();
+    this.cameras.main.shake(300, 0.004);
+    this.hud.flashMessage('HATCH OPEN! Drop down to the next cave!', 2200);
+    imgs.forEach((img) => {
+      this.physics.world.disable(img);
+      this.tweens.add({ targets: img, alpha: 0, scaleX: 0.1, duration: 500 });
     });
   }
 
@@ -371,9 +410,24 @@ class MainScene extends Phaser.Scene {
       return;
     }
     if (this.theme === 'mountain') { this.buildMountainBackground(worldW); return; }
-    if (this.theme === 'pyramid' || this.theme === 'ice' || this.theme === 'castle' || this.theme === 'space') {
-      // inside: a dim carved back wall (Stage 6: frozen cave wall, Stage 8: tower bricks, Stage 9: ship wall) that scrolls at half speed in both directions
-      const bgKey = { ice: 'ice-bg', castle: 'castle-bg', space: 'space-bg' }[this.theme] || 'pyr-bg';
+    if (this.theme === 'orbit' || this.theme === 'moon') {
+      // Stage 10 outside: stars, the Earth hanging in the sky; an asteroid belt (space) or grey hills (Moon)
+      const vw = this.scale.width, vh = this.scale.height;
+      this.starsLayer = this.add.tileSprite(0, 0, vw, vh, 'space-stars').setOrigin(0, 0).setScrollFactor(0).setDepth(-101);
+      this.add.image(vw * 0.74, this.theme === 'orbit' ? 150 : 110, 'earth-big').setScrollFactor(0).setDepth(-99).setScale(this.theme === 'orbit' ? 1.25 : 0.8);
+      if (this.theme === 'orbit') {
+        this.add.image(vw * 0.42, 64, 'moon-far').setScrollFactor(0).setDepth(-99);
+        this.beltLayer = this.add.tileSprite(0, vh - 210, vw, 150, 'asteroid-belt').setOrigin(0, 0).setScrollFactor(0).setDepth(-90).setAlpha(0.85);
+      } else {
+        this.moonFar = this.add.tileSprite(0, vh - 300, vw, 180, 'moon-hills-far').setOrigin(0, 0).setScrollFactor(0).setDepth(-90);
+        this.moonNear = this.add.tileSprite(0, vh - 230, vw, 170, 'moon-hills-near').setOrigin(0, 0).setScrollFactor(0).setDepth(-80);
+      }
+      return;
+    }
+    if (this.theme === 'pyramid' || this.theme === 'ice' || this.theme === 'castle' || this.theme === 'space' || this.theme === 'mooncave' || this.theme === 'lab') {
+      // inside: a dim carved back wall (Stage 6: frozen cave wall, Stage 8: tower bricks, Stage 9: ship wall,
+      // Stage 10: moon rock / lab wall) that scrolls at half speed in both directions
+      const bgKey = { ice: 'ice-bg', castle: 'castle-bg', space: 'space-bg', mooncave: 'mooncave-bg', lab: 'lab-bg' }[this.theme] || 'pyr-bg';
       // the ship's wall has open windows: stars drift by behind it
       if (this.theme === 'space') this.starsLayer = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, 'space-stars').setOrigin(0, 0).setScrollFactor(0).setDepth(-101);
       this.pyramidBg = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, bgKey)
@@ -445,7 +499,8 @@ class MainScene extends Phaser.Scene {
 
     const makeLayer = (data, depth) => {
       const map = this.make.tilemap({ data, tileWidth: T, tileHeight: T });
-      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river', ship: 'tileset-ship', ice: 'tileset-ice', mountain: 'tileset-mountain', castle: 'tileset-castle', space: 'tileset-space' }[this.theme] || 'tileset';
+      const tilesetKey = { desert: 'tileset-desert', pyramid: 'tileset-pyramid', river: 'tileset-river', ship: 'tileset-ship', ice: 'tileset-ice', mountain: 'tileset-mountain', castle: 'tileset-castle', space: 'tileset-space',
+        orbit: 'tileset-orbit', moon: 'tileset-moon', mooncave: 'tileset-mooncave', lab: 'tileset-lab' }[this.theme] || 'tileset';
       const tileset = map.addTilesetImage('tiles', tilesetKey, T, T, 0, 0);
       const layer = map.createLayer(0, tileset, 0, 0).setDepth(depth);
       return layer;
@@ -496,6 +551,7 @@ class MainScene extends Phaser.Scene {
       else if (this.theme === 'mountain') spawnMountainDecor(this, d.type, d.col, d.row);
       else if (this.theme === 'castle') spawnCastleDecor(this, d.type, d.col, d.row);
       else if (this.theme === 'space') spawnSpaceDecor(this, d.type, d.col, d.row);
+      else if (THEME_FALLBACK[this.theme]) spawnStage10Decor(this, this.theme, d.type, d.col, d.row);
       else if (this.theme === 'river') spawnRiverDecor(this, d.type, d.col, d.row);
       else spawnDesertDecor(this, d.type, d.col * TILE_SIZE + 16, (d.row + 1) * TILE_SIZE, d.scale);
     });
@@ -524,12 +580,16 @@ class MainScene extends Phaser.Scene {
   spawnEntities(level) {
     if (this.theme === 'ship') this.spawnShipScenery(level);
     const e = level.entities;
-    e.coins.forEach((c) => this.coins.push(new Coin(this, c.col * TILE_SIZE + 16, c.row * TILE_SIZE + 16)));
+    e.coins.forEach((c) => {
+      const coin = new Coin(this, c.col * TILE_SIZE + 16, c.row * TILE_SIZE + 16);
+      if (c.band !== undefined) coin.band = c.band;   // Stage 10 moon cave layer
+      this.coins.push(coin);
+    });
     e.mushrooms.forEach((m) => this.mushrooms.push(new Mushroom(this, m.col * TILE_SIZE + 16, m.row * TILE_SIZE + 16)));
     e.fruits.forEach((f) => this.fruits.push(new Fruit(this, f.col * TILE_SIZE + 16, f.row * TILE_SIZE + 16, f.type)));
     (e.treasures || []).forEach((t) => this.treasures.push(new Treasure(this, t.col * TILE_SIZE + 16, t.row * TILE_SIZE + 16, t.type)));
 
-    const spikeKey = (s) => (s.kind === 'cactus' ? 'spike-cactus' : this.theme === 'desert' ? 'spike-desert' : this.theme === 'ice' ? 'spike-ice' : this.theme === 'mountain' ? 'spike-mountain' : this.theme === 'castle' ? 'spike-castle' : this.theme === 'space' ? 'spike-space' : 'spike');
+    const spikeKey = (s) => (s.kind === 'cactus' ? 'spike-cactus' : THEME_FALLBACK[this.theme] ? themeTex(this, 'spike') : this.theme === 'desert' ? 'spike-desert' : this.theme === 'ice' ? 'spike-ice' : this.theme === 'mountain' ? 'spike-mountain' : this.theme === 'castle' ? 'spike-castle' : this.theme === 'space' ? 'spike-space' : 'spike');
     e.spikes.forEach((s) => {
       const spr = this.spikesGroup.create(s.col * TILE_SIZE + 16, s.row * TILE_SIZE + 24, spikeKey(s));
       spr.setSize(26, 12).setOffset(3, 4).refreshBody();
@@ -549,6 +609,8 @@ class MainScene extends Phaser.Scene {
       else if (c.kind === 'hare') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 20, minX, maxX, 'hare');
       else if (c.kind === 'rat') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, 'rat');
       else if (c.kind === 'vacbot') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, 'vacbot');
+      else if (c.kind === 'alien') crawler = new Mummy(this, minX, c.row * TILE_SIZE + 12, minX, maxX, 'alien');
+      else if (c.kind === 'rover' || c.kind === 'grub' || c.kind === 'blob') crawler = new Crawler(this, minX, c.row * TILE_SIZE + 19, minX, maxX, c.kind);
       else crawler = new Crawler(this, minX, c.row * TILE_SIZE + 16, minX, maxX, c.kind === 'scarab' || c.kind === 'crab' ? c.kind : undefined);
       if (c.speed) crawler.speed = c.speed;
       this.crawlers.push(crawler);
@@ -686,6 +748,21 @@ class MainScene extends Phaser.Scene {
       });
     }
 
+    // ---- Stage 10: meteor showers, moon cave hatches ----
+    (e.meteors || []).forEach((m) => this.meteorShowers.push(new MeteorShower(this, m.c0 * T, (m.c1 + 1) * T, m.periodMs)));
+    if ((e.hatches || []).length) {
+      this.hatchGroup = this.physics.add.staticGroup();
+      this.bandLeft = [];
+      e.coins.forEach((c) => { if (c.band !== undefined) this.bandLeft[c.band] = (this.bandLeft[c.band] || 0) + 1; });
+      e.hatches.forEach((h) => {
+        const img = this.hatchGroup.create(h.col * T + 16, h.row * T + 16, themeTex(this, 'hatch')).setDepth(1);
+        img.band = h.band;
+        (this.hatches[h.band] = this.hatches[h.band] || []).push(img);
+      });
+      // a layer without coins starts open (the generator always gives each layer some, but just in case)
+      Object.keys(this.hatches).forEach((b) => { if (!this.bandLeft[b]) this.time.delayedCall(0, () => this.openHatch(+b)); });
+    }
+
     (e.fakeWalls || []).forEach((f) => {
       this.fakeWalls.push(this.add.image(f.col * T + 16, f.row * T + 16, themeTex(this, 'fake-wall')).setDepth(4));
     });
@@ -700,7 +777,7 @@ class MainScene extends Phaser.Scene {
 
     if (e.boss) {
       const b = e.boss;
-      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing, captain: CaptainBarnacle, yeti: FrostYeti, eagle: StormEagle, knight: IronKnight, sentinel: CoreSentinel }[b.type] || Boss;
+      const BossClass = { sandstinger: Sandstinger, pharaoh: Pharaoh, croc: CrocKing, captain: CaptainBarnacle, yeti: FrostYeti, eagle: StormEagle, knight: IronKnight, sentinel: CoreSentinel, scientist: MadScientist }[b.type] || Boss;
       this.boss = new BossClass(this, b.col * TILE_SIZE + 16, b.row * TILE_SIZE + 16,
         b.minCol * TILE_SIZE + 32, b.maxCol * TILE_SIZE, b.triggerCol * TILE_SIZE);
       if (b.spots && this.boss.setSpots) this.boss.setSpots(b.spots, b.topRow);
@@ -826,6 +903,40 @@ class MainScene extends Phaser.Scene {
     return d;
   }
 
+  /** Professor Krank's slime blobs: crawlers dropped from his pod onto the chamber floor or a catwalk. */
+  spawnBlob(x, y, minX, maxX) {
+    const s = new Crawler(this, x, y, minX, maxX, 'blob');
+    this.summonsGroup.add(s);
+    s.body.setGravityY(PHYSICS.gravityDown);
+    s.speed = 70;
+    s.dir = this.player.x < x ? -1 : 1;
+    s.stompScore = 200;
+    this.crawlers.push(s);
+    return s;
+  }
+
+  /** Stage 10: falling off into space / a chasm costs a heart and puts the frog back on the last solid ground. */
+  updateVoid() {
+    const p = this.player, pb = p.body;
+    if (!p.alive) return;
+    if (pb.blocked.down && this.hasGround(p.x - 8, pb.bottom + 2) && this.hasGround(p.x + 8, pb.bottom + 2)) {
+      if (!this.lastSafe) this.lastSafe = { x: 0, y: 0 };
+      this.lastSafe.x = p.x; this.lastSafe.y = p.y - 2;
+    }
+    if (p.y < this.worldH + 40) return;
+    if (p.health <= 1 || !this.lastSafe) { this.killPlayer(); return; }
+    SFX.hit();
+    p.health -= 1;
+    this.hud.setHealth(p.health);
+    p.setPosition(this.lastSafe.x, this.lastSafe.y);
+    p.setVelocity(0, 0);
+    p.setAcceleration(0, 0);
+    p.invincible = true;
+    p.invincibleUntil = this.time.now + PHYSICS.invincibleMs;
+    this.cameras.main.flash(200, 160, 200, 255);
+    this.hud.flashMessage(this.theme === 'orbit' ? 'LOST IN SPACE! -1 heart' : 'FELL INTO A CHASM! -1 heart', 1400);
+  }
+
   /** Stage 9, right after Player.update: gravity fields float the frog up, belts change its top speed. */
   updateShipPhysics(time, delta) {
     for (let i = 0; i < this.belts.length; i++) this.belts[i].img.tilePositionX = time * 0.06;
@@ -871,7 +982,7 @@ class MainScene extends Phaser.Scene {
     const names = { a: 'GOLD', b: 'TURQUOISE', c: 'RED' };
     SFX.gate();
     this.cameras.main.shake(400, 0.004);
-    const field = this.theme === 'space';
+    const field = this.theme === 'space' || !!THEME_FALLBACK[this.theme];
     this.hud.flashMessage(field ? `${{ a: 'YELLOW', b: 'BLUE', c: 'RED' }[id]} FORCE FIELD OFF!` : `${names[id]} GATE OPENED!`, 2200);
     (this.gates[id] || []).forEach((img) => {
       this.physics.world.disable(img);
@@ -1017,6 +1128,11 @@ class MainScene extends Phaser.Scene {
       this.starsLayer.tilePositionY = this.cameras.main.scrollY * 0.12;
     }
     if (this.castleHills) this.castleHills.tilePositionX = time * 0.004;
+    if (this.beltLayer) this.beltLayer.tilePositionX = this.cameras.main.scrollX * 0.2 + time * 0.004;
+    if (this.moonFar) {
+      this.moonFar.tilePositionX = this.cameras.main.scrollX * 0.12;
+      this.moonNear.tilePositionX = this.cameras.main.scrollX * 0.3;
+    }
     if (this.duneLayer) {
       this.duneLayer.tilePositionX = this.cameras.main.scrollX * 0.15;
       this.mesaLayer.tilePositionX = this.cameras.main.scrollX * 0.35;
@@ -1047,7 +1163,9 @@ class MainScene extends Phaser.Scene {
 
     this.updateEnvironment(time, delta);
     this.player.update(input, time, delta, onLadder, this.env);
-    if (this.theme === 'space') this.updateShipPhysics(time, delta);
+    // Stage 10 low gravity: Player.update set this frame's gravity, scale it (gravity fields below may zero it)
+    if (this.level.gravMul && this.level.gravMul !== 1) this.player.body.setGravityY(this.player.body.gravity.y * this.level.gravMul);
+    if (this.shipTech) this.updateShipPhysics(time, delta);
     if (this.pendingBounce) {
       // sail trampoline: overrides any jump this frame and cancels coyote time
       const p = this.player;
@@ -1085,6 +1203,8 @@ class MainScene extends Phaser.Scene {
       lc.a.setSize(6, h); lc.b.setSize(6, h);
     }
     if (this.theme === 'ship') this.updateShip(time, delta);
+    for (let i = 0; i < this.meteorShowers.length; i++) this.meteorShowers[i].update(time, this.player);
+    if (this.level.voidRespawn) this.updateVoid();
 
     // safety net: falling out of the world counts as a hit-to-death
     if (this.player.y > this.worldH + 100) {

@@ -95,6 +95,15 @@ src/
   level9.js             Stage 9 level DATA (9-1 … 9-4): ships built from
                          three-deck sections, parsed by the Stage 3 map parser
                          with theme 'space'
+  textures-moon.js      Stage 10 art (10-1 … 10-3): orbit/moon/moon-cave tiles,
+                         Earth, Moon, asteroid belt, lunar hills, aliens, UFOs,
+                         rover, grub, meteors, hatch, moon crystals
+  textures-lab.js       Stage 10 art (10-4): lab tiles and wall, specimen
+                         tubes, consoles, doom cannon, acid vats, blobs,
+                         Professor Krank + flasks, acid and zap effects
+  level10.js            Stage 10 level DATA: 10-1 and 10-2 hand-built,
+                         10-3 a random maze generator (new cave every start),
+                         10-4 lab sections + boss arena (reuses Stage 9 rooms)
   level.js              Level DATA ONLY (no Phaser calls): builds a smooth
                          walkable height-map, carves the cave shafts/tunnel,
                          and returns a tile grid + entity spawn list — the
@@ -113,7 +122,8 @@ src/
                          GustZone re-skinned, Pirate charge reused for the goat);
                          Stage 8: Pendulum, IronKnight + castle decor (traps,
                          Mummy/Crawler/Flyer re-skinned, MovingPlatform 'lift' mode);
-                         Stage 9: LaserBarrier, CoreSentinel + spaceship decor
+                         Stage 9: LaserBarrier, CoreSentinel + spaceship decor;
+                         Stage 10: MeteorShower, MadScientist + space/moon/lab decor
   HUD.js                 Top-left hearts + score display
   TouchControls.js       On-screen mobile buttons
   BootScene.js            Generates all textures, then starts MainScene
@@ -555,8 +565,48 @@ and only while it is **overheated**. It cycles plasma → laser → drones → l
 3. **Drones:** launches 2 drones (never more than 3 at once).
 
 At 2 HP it enrages: faster, shorter warnings, more orbs, shorter overheating
-(2 s). 9-4 is the last level: after it, the button on the completion screen
-goes back to the main menu.
+(2 s).
+
+## Stage 10 — Space, the Moon and the Secret Lab (levels 10-1 … 10-4)
+
+Level data is in `level10.js`; the art is in `textures-moon.js` and
+`textures-lab.js`. Only the Moon cave (10-3) has treasures.
+
+| Level | Style | Adds |
+|---|---|---|
+| 10-1 Space Walk | open space, low gravity (×0.55) | floating asteroids (drifting and bobbing), a truss catwalk with lasers, a tractor beam, solar panels that crumble; falling off = lost in space (−1 heart, respawn) |
+| 10-2 Lunar Surface | Moon, low gravity (×0.65) | craters and chasms (−1 heart, respawn), boulders, a moon base, a crumbling bridge, meteor showers, rovers |
+| 10-3 Moon Cave | random maze, down only | a **new maze every time** you start or restart; Moon Crystal treasures + a Star Core at the bottom |
+| 10-4 Secret Laboratory | lab + boss | acid vats, specimen tubes, then Professor Krank |
+
+### Space and Moon mechanics
+- **Low gravity:** jumps are higher and floatier. Player controls are unchanged.
+- **Meteor showers (10-2):** a red mark shows where a meteor will land, 0.9 s
+  before it hits. Keep moving, or shelter under the moon-base roof.
+- **Tractor beam (10-1):** lifts you like a Stage 9 gravity tube.
+
+### Moon cave (10-3)
+The cave is several layers stacked on top of each other. Each layer is a
+random perfect maze, two storeys high, with ledges for climbing between the
+storeys. Each layer has a locked **hatch** in the floor. It opens once every
+coin on that layer is collected ("HATCH OPEN!"); then you drop down to the next
+layer. You can't go back up, which is why the level only moves down. Every
+layer has a Moon Crystal (2500), usually in a dead end. The deepest one is a
+Star Core (5000). The exit door is on the bottom layer.
+
+### Boss: Professor Krank (10-4)
+A crazy scientist who wants to destroy the Earth with his doom cannon. It
+takes **6 stomps**, and only while he is **working his Doomsday console** on
+the floor. If you touch him while he hovers, you get hurt. He cycles through
+three attacks, and after each one he flies down to the console:
+1. **Flasks:** lobs acid flasks that leave burning puddles.
+2. **Zap:** electrifies the whole floor. Stand on a catwalk or on the centre
+   platform.
+3. **Blobs:** releases acid blobs (at most 2 at once).
+
+At 2 HP he gets angry: faster, with shorter warnings. The "Earth destruction"
+percentage is just for show. 10-4 is the last level ("EARTH IS SAVED!"):
+after it, the button on the completion screen goes back to the main menu.
 
 ### Cheat codes
 | Level | Code |
@@ -596,6 +646,10 @@ goes back to the main menu.
 | 9-2 | 7068 |
 | 9-3 | 2941 |
 | 9-4 | 8176 |
+| 10-1 | 6284 |
+| 10-2 | 3907 |
+| 10-3 | 7531 |
+| 10-4 | 1846 |
 
 ## Technical notes
 

@@ -118,6 +118,19 @@ const SFX = {
   hover() {
     this._tone(220, 0.3, 'sine', 0.1, 0, 520);
   },
+  // ---- Stage 10 ----
+  meteor() {
+    this._tone(1800, 0.7, 'sawtooth', 0.04, 0, 160);
+  },
+  glass() {
+    this._tone(2600, 0.05, 'square', 0.06, 0);
+    this._tone(3300, 0.05, 'square', 0.05, 0.04);
+    this._tone(2100, 0.08, 'triangle', 0.06, 0.08, 1500);
+  },
+  laugh() {
+    // "mwa-ha-ha-ha", falling
+    [0, 0.16, 0.3, 0.44].forEach((t, i) => this._tone(420 - i * 45, 0.11, 'square', 0.1, t, 300 - i * 35));
+  },
   // ---- Stage 3 ----
   treasure() {
     this._tone(1046, 0.08, 'square', 0.12, 0);
