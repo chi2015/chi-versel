@@ -8,10 +8,14 @@ class MainScene extends Phaser.Scene {
 
   init(data) {
     this.levelIndex = (data && data.levelIndex) || 0;
+    // the score carries over from level to level; a retry starts again from
+    // the score the level was entered with
+    this.startScore = (data && data.score) || 0;
   }
 
   create() {
-    this.score = 0;
+    this.score = this.startScore;
+    this.highScoreAtStart = HighScore.best;
     this.gameEnded = false;
     // Phaser reuses this scene object between levels, so clear everything that
     // only some levels create (otherwise a later level sees a destroyed group).
@@ -1068,6 +1072,12 @@ class MainScene extends Phaser.Scene {
   addScore(n) {
     this.score += n;
     this.hud.setScore(this.score);
+    HighScore.submit(this.score); // saved as soon as it's beaten, so quitting mid-level keeps it
+  }
+
+  /** Data every exit from this level hands on (score, and whether it beat the old best). */
+  scoreData() {
+    return { score: this.score, startScore: this.startScore, newHighScore: this.score > this.highScoreAtStart };
   }
 
   onPlayerDied() {
@@ -1075,7 +1085,7 @@ class MainScene extends Phaser.Scene {
     this.gameEnded = true;
     SFX.gameover();
     this.time.delayedCall(700, () => this.scene.start('GameOverScene', {
-      win: false, score: this.score, levelIndex: this.levelIndex, levelNumber: this.level.number,
+      win: false, ...this.scoreData(), levelIndex: this.levelIndex, levelNumber: this.level.number,
     }));
   }
 
@@ -1087,7 +1097,7 @@ class MainScene extends Phaser.Scene {
     this.player.body.moves = false;
     const hasNext = this.levelIndex + 1 < LEVEL_BUILDERS.length;
     this.time.delayedCall(900, () => this.scene.start('GameOverScene', {
-      win: true, score: this.score, levelIndex: this.levelIndex, levelNumber: this.level.number,
+      win: true, ...this.scoreData(), levelIndex: this.levelIndex, levelNumber: this.level.number,
       hasNext, nextLevelIndex: hasNext ? this.levelIndex + 1 : null,
     }));
   }

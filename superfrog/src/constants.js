@@ -429,3 +429,25 @@ const PHYSICS = {
   hurtKnockbackX: 140,
   hurtKnockbackY: -260,
 };
+
+// Best score ever, kept in localStorage. Storage can be unavailable (private
+// mode, disabled, quota): then the high score just lives for this session.
+const HighScore = {
+  KEY: 'superfrog_highscore_v1',
+  _best: null,
+  get best() {
+    if (this._best === null) {
+      let v = 0;
+      try { v = parseInt(localStorage.getItem(this.KEY), 10) || 0; } catch (e) { /* ignore */ }
+      this._best = Math.max(0, v);
+    }
+    return this._best;
+  },
+  /** Record a score; returns true if it is a new high score. */
+  submit(score) {
+    if (!(score > this.best)) return false;
+    this._best = score;
+    try { localStorage.setItem(this.KEY, String(score)); } catch (e) { /* ignore */ }
+    return true;
+  },
+};

@@ -8,6 +8,8 @@ class GameOverScene extends Phaser.Scene {
   init(data) {
     this.won = !!data.win;
     this.score = data.score || 0;
+    this.startScore = data.startScore || 0;
+    this.newHighScore = !!data.newHighScore;
     this.levelNumber = data.levelNumber || '';
     this.levelIndex = data.levelIndex || 0;
     this.hasNext = !!data.hasNext;
@@ -27,6 +29,10 @@ class GameOverScene extends Phaser.Scene {
     this.add.text(width / 2, height / 2, `Score: ${this.score}${allComplete ? '  —  You beat the game!' : ''}`, {
       fontFamily: 'monospace', fontSize: '22px', color: '#ffffff',
     }).setOrigin(0.5);
+    const hi = this.add.text(width / 2, height / 2 - 112, this.newHighScore ? 'NEW HIGH SCORE!' : `HIGH SCORE: ${HighScore.best}`, {
+      fontFamily: 'monospace', fontSize: this.newHighScore ? '26px' : '18px', color: '#ffe066', stroke: '#000000', strokeThickness: 4,
+    }).setOrigin(0.5);
+    if (this.newHighScore) this.tweens.add({ targets: hi, scaleX: 1.12, scaleY: 1.12, duration: 420, yoyo: true, repeat: -1 });
 
     // reveal the cheat code of the level the player just unlocked
     const nextNumber = this.won && this.hasNext ? LEVEL_NUMBERS[this.nextLevelIndex] : null;
@@ -59,7 +65,8 @@ class GameOverScene extends Phaser.Scene {
       if (leaving) return;
       leaving = true;
       if (toMenu || allComplete) this.scene.start('StartScene');
-      else this.scene.start('MainScene', { levelIndex: targetLevelIndex });
+      // next level: keep the score; retry: back to the score this level started with
+      else this.scene.start('MainScene', { levelIndex: targetLevelIndex, score: this.won ? this.score : this.startScore });
     };
     this.input.keyboard.once('keydown-SPACE', () => go(false));
     this.input.keyboard.once('keydown-ESC', () => go(true));

@@ -23,13 +23,17 @@ function buildLevel6_1() {
 /** 6-2 Glacier Halls — 7x4 rooms with a few loops. More sliders, snow golems,
  *  icicle crushers, cracking ice; fake walls hide side rooms only. */
 function buildLevel6_2() {
-  return buildPyramidMaze({
+  const level = buildPyramidMaze({
     number: '6-2', title: 'Glacier Halls', theme: 'ice', seed: 6215, rw: 7, rh: 4,
     gates: 1, fakes: 2, fakesOffRoute: true, loops: 3, ledgeShafts: 0.4, perRoom: [1, 0.7], fruitChance: 0.15,
     crowns: 1, gems: 4,
     atLeast: { slide: 6, mover: 4, crusher: 3, mummy: 2 },
     features: { slide: 3, mover: 2, spikes: 2, mummy: 2, scarab: 2, bat: 1, dart: 2, crusher: 2, crumble: 2 },
   });
+  // no snow golem waiting by the gold lever two storeys above the start (too
+  // early in the level for one): the other three stay
+  level.entities.crawlers = level.entities.crawlers.filter((k) => !(k.kind === 'golem' && k.row === 13 && k.minCol <= 3 && k.maxCol >= 3));
+  return level;
 }
 
 /** 6-3 Crystal Labyrinth — 7x5 rooms with loops. Two gates, lots of ice,
