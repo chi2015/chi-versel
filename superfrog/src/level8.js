@@ -9,7 +9,8 @@
 // drawn with their exit on the LEFT (cols 1-6) and their entrance on the RIGHT
 // (cols 22-28, always safe floor); every second storey is mirrored, so the
 // climb zigzags and each storey has to be crossed to reach the next way up.
-// The roof (8-1…8-3: the exit door; 8-4: the Iron Knight's arena) sits on top.
+// On top: 8-1…8-3 end in a closed storey with the exit door (the tower goes on
+// in the next level); only 8-4 climbs out onto the open roof (the Iron Knight's arena).
 //
 // Map characters are the Stage 3 ones (see parsePyramidMap in level3.js) with
 // theme 'castle': m knight, k rat, v ghost, > < arrow slits, T spiked iron
@@ -182,11 +183,12 @@ function mirrorTowerLines(lines) {
   return out;
 }
 
-/** The roof of 8-1…8-3: open sky over the battlements, the exit door on the side away from the hatch. */
-const TOWER_ROOF = [
-  '..............................',
-  '..............................',
-  '..............................',
+/** The top storey of 8-1…8-3: a closed hall (the tower continues in the next
+ *  level), the exit door on the side away from the hatch. */
+const TOWER_TOP = [
+  '##############################',
+  '#............................#',
+  '#.....i.........w.........g..#',
   '#............................#',
   '#.......o..o..o..o..f........#',
   '#.......................D....#',
@@ -194,10 +196,11 @@ const TOWER_ROOF = [
 
 /**
  * Build a tower. spec: { number, title, rooms: [name | { name, put: [[line, col, text]...] }],
- * top: roof lines (exit-left orientation, default TOWER_ROOF), boss, roofDecor: [[line, col, type]] }.
+ * top: open-roof lines (exit-left orientation; default: the closed TOWER_TOP storey), boss,
+ * roofDecor: [[line, col, type]] }.
  */
 function buildCastleTower(spec) {
-  const top = (spec.top || TOWER_ROOF).map((s) => s.split(''));
+  const top = (spec.top || TOWER_TOP).map((s) => s.split(''));
   top.forEach((row, i) => { if (row.length !== TOWER_W) throw new Error(`${spec.number} roof line ${i} has ${row.length} cols`); });
   const n = spec.rooms.length;
   const rows = top.length + 6 * n + 1;
@@ -238,7 +241,9 @@ function buildCastleTower(spec) {
     number: spec.number, title: spec.title, theme: 'castle', boss: spec.boss,
   });
   decor.forEach((d) => level.entities.decor.push(d));
-  level.roofRow = top.length;             // first row of the tower body (the roof floor); sky above it
+  // first row of the tower body (the roof floor), with the night sky above it;
+  // 0 = no open roof (a closed top storey), so no sky is drawn
+  level.roofRow = spec.top ? top.length : 0;
   level.towerMap = map.map((row) => row.join(''));   // the final character map (handy when debugging a tower)
   return level;
 }
@@ -248,7 +253,6 @@ function buildLevel8_1() {
   return buildCastleTower({
     number: '8-1', title: 'Castle Tower',
     rooms: ['start', 'steps', 'beams', 'ladder', 'lift', 'crushers', 'beams', 'vault', 'pendulums', 'steps'],
-    roofDecor: [[5, 14, 'flag']],
   });
 }
 
@@ -258,7 +262,6 @@ function buildLevel8_2() {
     number: '8-2', title: 'Hall of Arrows',
     rooms: ['start', 'slits', 'steps', 'crushers', 'lift', 'beams', 'crossfire', 'pendulums',
       'hall', 'crumble', 'ladder', 'lift2', 'zigzag', 'vault'],
-    roofDecor: [[5, 14, 'flag']],
   });
 }
 
@@ -268,7 +271,6 @@ function buildLevel8_3() {
     number: '8-3', title: "King's Spire",
     rooms: ['start', 'crossfire', 'crushers', 'pendulums', 'crumble', 'lift2', 'zigzag', 'hall', 'slits',
       'steps', { name: 'vault', put: [[2, 12, 'Q']] }, 'lift', 'pendulums', 'crumble', 'crossfire', 'crushers', 'zigzag', 'beams'],
-    roofDecor: [[5, 14, 'flag']],
   });
 }
 

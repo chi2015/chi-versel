@@ -239,7 +239,7 @@ function buildLevel4_3() {
 /**
  * 4-4 Croc King — a short run-up (logs, lilies, fish) into a wide pool with a
  * central island, docks and high perches. The Croc King prowls under the
- * water; the door unlocks once it is stomped 7 times and every coin is collected.
+ * water; the door unlocks once it is stomped 5 times and every coin is collected.
  */
 function buildLevel4_4() {
   const L = makeRiverLevel(110, 16, 12);
@@ -263,7 +263,7 @@ function buildLevel4_4() {
   L.fruit(73, 'cherry', 8);
   L.tree(106, 1);
   L.entities.boss = {
-    type: 'croc', name: 'Croc King', hint: 'Stomp it 7 times while it basks on the island!',
+    type: 'croc', name: 'Croc King', hint: 'Stomp it 5 times while it basks on the island!',
     col: 62, row: 12, minCol: 53, maxCol: 92, triggerCol: 54,
     islandC0: 70, islandC1: 76,  // bask spot; it leaps only from water columns
   };

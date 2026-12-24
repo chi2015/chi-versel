@@ -251,7 +251,7 @@ the legend is at the top of `level3.js`.
 | 3-2 Hall of Traps | 71×32 | 28 / 4 | spiked crushers, fake walls, crumbling floors, scarabs |
 | 3-3 The Labyrinth | 71×39 | 35 / 5 | two lever and gate pairs in sequence (gold, then turquoise), quicksand cellars, everything denser |
 
-3-2 and 3-3 also have a few loops (extra doorways between neighbouring rooms),
+3-2 and 3-3 (and the ice mazes 6-2 and 6-3) also have a few loops (extra doorways between neighbouring rooms),
 so a wrong turn doesn't mean walking all the way back.
 | 3-4 Mummy Pharaoh | 40×30 | climb + 5-tier chamber | boss (6 stomps) |
 
@@ -259,8 +259,8 @@ so a wrong turn doesn't mean walking all the way back.
 - **Lever + gate:** walk into a lever to pull it. The gate with the same
   colour (gold, turquoise or red) slides up somewhere else in the maze.
 - **Fake wall:** a doorway that looks like solid brick. The only hint is a
-  faint crack, and it turns see-through while you're inside it. In 3-2 and
-  3-3 a fake wall only hides a dead-end room with a treasure in it, never the
+  faint crack, and it turns see-through while you're inside it. In 3-2, 3-3,
+  6-2 and 6-3 a fake wall only hides a dead-end room with a treasure in it, never the
   way on or any coins, so you can finish the level without finding them.
 - **Dart trap:** a stone face in a wall. Its nozzle glows for 0.6 s, then it
   fires a dart along the floor every 2.6 s. Jump over it.
@@ -312,7 +312,7 @@ only coins and fruit.
 | 4-1 River Bend | 180 | 10.0 | water, island hopping, docks, floating logs, crabs, dragonflies, leaping fish |
 | 4-2 Lily Marsh | 210 | 11.4 | sinking lily pads, bobbing rafts, faster logs, more fish |
 | 4-3 Rapids | 240 | 12.1 | rapids: logs drifting one way that reappear upstream (two lanes, and one stretch flowing against you) |
-| 4-4 Croc King | 110 | — | boss (7 stomps) |
+| 4-4 Croc King | 110 | — | boss (5 stomps) |
 
 ### River mechanics
 - **Floating log:** floats back and forth and carries you along.
@@ -327,19 +327,20 @@ only coins and fruit.
 
 ### Boss: Croc King (4-4)
 A crowned crocodile in a pool with a central island, two rock islets, low
-docks and two high perches. It takes **7 stomps** (King Beetle 3, Sandstinger 5,
+docks and two high perches. It takes **5 stomps** (King Beetle 3, Sandstinger 5,
 Mummy Pharaoh 6). While swimming only its eyes and crown show, and it can't
-hurt you or be hurt. It rotates three moves:
+hurt you or be hurt. It rotates leap → bask → spit → bask, so every other
+move gives you a chance to stomp it:
 1. **Leap:** a trail of bubbles follows you along the water, stops and
    flickers, then it bursts straight up there, jaws first. It reaches the low
    docks but not the high perches.
 2. **Spit:** it surfaces with its mouth glowing, then lobs water balls at you
-   (3, or 5 when enraged). Sidestep them.
-3. **Bask:** it swims to the central island and lies there. This is the only
-   time it can be stomped. Touching its side hurts.
+   (2, or 3 when enraged). Sidestep them.
+3. **Bask:** it swims to the central island and lies there for 3.5 s. This is
+   the only time it can be stomped. Touching its side hurts.
 
-At 2 HP it enrages: it swims faster (120 → 230), warns less (0.9 s → 0.6 s)
-and basks for less time (2.3 s → 1.6 s).
+At 2 HP it enrages: it swims faster (100 → 170), warns less (1.2 s → 0.9 s)
+and basks for less time (3.5 s → 2.6 s).
 
 ## Stage 5 — Pirate Ships (levels 5-1 … 5-4)
 
@@ -403,8 +404,8 @@ darts, ice-block crushers, cracking ice blocks, ice spikes.
 | Level | Rooms | New in this level |
 |---|---|---|
 | 6-1 Frozen Grotto | 6×4 | slippery ice floors, sliding ice platforms, penguins, ice bats |
-| 6-2 Glacier Halls | 8×5 | snow golems, ice crushers, icicle darts, cracking ice, fake walls |
-| 6-3 Crystal Labyrinth | 9×6 | two lever gates, everything denser |
+| 6-2 Glacier Halls | 7×4 | snow golems, ice crushers, icicle darts, cracking ice, fake walls |
+| 6-3 Crystal Labyrinth | 7×5 | two lever gates, everything denser |
 | 6-4 Frost Yeti | 40×30 tiles | icy climb, then the boss (7 stomps) |
 
 ### Ice mechanics (tuning in `ICE` in `constants.js`)
@@ -423,13 +424,13 @@ snowballs → ground pound → frost breath → ground pound:
 1. **Snowballs:** winds up (flashing red) and lobs 3 snowballs at you (5 when
    enraged).
 2. **Ground pound:** winds up, then leaps at you. When it lands, its feet freeze
-   for 2.3 s and icicles shake loose from the ceiling (one above you). They
+   for 4 s and icicles shake loose from the ceiling (one above you). They
    wobble before they fall. Dodge them, then stomp.
 3. **Frost breath:** flashes blue, then breathes a freezing cone along the floor.
    Get up onto a low ledge.
 
 At 2 HP it enrages: shorter warnings (0.7 s → 0.45 s), more icicles that fall
-sooner, and a shorter freeze (2.3 s → 1.6 s).
+sooner, and a shorter freeze (4 s → 3 s).
 
 ## Stage 7 — Snowy Mountain (levels 7-1 … 7-4)
 
@@ -486,8 +487,9 @@ are back: gems, gold crowns and the new **golden goblet** (2500).
 A tower is a stack of 6-row storeys, each drawn from a library of room
 templates (`TOWER_ROOMS`). Every template has its way up on one side and is
 entered from the other; every second storey is mirrored, so the climb
-zigzags and each storey has to be crossed. The roof holds the exit door
-under a night sky.
+zigzags and each storey has to be crossed. In 8-1 … 8-3 the exit door is in
+a closed top storey, because the tower goes on in the next level. Only in 8-4
+do you climb out onto the open roof, under a night sky.
 
 | Level | Storeys | Rooms |
 |---|---|---|

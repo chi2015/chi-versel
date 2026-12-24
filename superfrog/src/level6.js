@@ -20,22 +20,24 @@ function buildLevel6_1() {
   });
 }
 
-/** 6-2 Glacier Halls — 8x5 rooms. More sliders, snow golems, icicle crushers, cracking ice. */
+/** 6-2 Glacier Halls — 7x4 rooms with a few loops. More sliders, snow golems,
+ *  icicle crushers, cracking ice; fake walls hide side rooms only. */
 function buildLevel6_2() {
   return buildPyramidMaze({
-    number: '6-2', title: 'Glacier Halls', theme: 'ice', seed: 6213, rw: 8, rh: 5,
-    gates: 1, fakes: 2, ledgeShafts: 0.4, perRoom: [1, 0.7], fruitChance: 0.15,
+    number: '6-2', title: 'Glacier Halls', theme: 'ice', seed: 6215, rw: 7, rh: 4,
+    gates: 1, fakes: 2, fakesOffRoute: true, loops: 3, ledgeShafts: 0.4, perRoom: [1, 0.7], fruitChance: 0.15,
     crowns: 1, gems: 4,
     atLeast: { slide: 6, mover: 4, crusher: 3, mummy: 2 },
     features: { slide: 3, mover: 2, spikes: 2, mummy: 2, scarab: 2, bat: 1, dart: 2, crusher: 2, crumble: 2 },
   });
 }
 
-/** 6-3 Crystal Labyrinth — 9x6 rooms. Two gates, lots of ice, everything denser. */
+/** 6-3 Crystal Labyrinth — 7x5 rooms with loops. Two gates, lots of ice,
+ *  everything denser; fake walls hide side rooms only. */
 function buildLevel6_3() {
   return buildPyramidMaze({
-    number: '6-3', title: 'Crystal Labyrinth', theme: 'ice', seed: 6331, rw: 9, rh: 6,
-    gates: 2, fakes: 4, ledgeShafts: 0.45, perRoom: [1, 0.8], fruitChance: 0.15,
+    number: '6-3', title: 'Crystal Labyrinth', theme: 'ice', seed: 6333, rw: 7, rh: 5,
+    gates: 2, fakes: 2, fakesOffRoute: true, loops: 4, ledgeShafts: 0.45, perRoom: [1, 0.8], fruitChance: 0.15,
     crowns: 2, gems: 5,
     atLeast: { slide: 8, mover: 5, crusher: 3, dart: 3, crumble: 2 },
     features: { slide: 3, mover: 2, spikes: 2, mummy: 1, scarab: 2, bat: 2, dart: 3, crusher: 2, crumble: 2 },

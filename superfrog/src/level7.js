@@ -155,7 +155,8 @@ function buildLevel7_2() {
 
   // Zone 4: granite tunnel under a snow cannon's line of fire (86-113)
   const floor = L.tunnel(88, 108, 13, 2, [90, 104]);
-  for (let c = 93; c <= 101; c += 2) L.coin(c, floor - 1);
+  // 97 is the spike: its coin goes to the safe floor at 103 instead
+  for (let c = 93; c <= 103; c += 2) if (c !== 97) L.coin(c, floor - 1);
   L.hare(93, 101); L.entities.crawlers[L.entities.crawlers.length - 1].row = floor - 1;
   L.spike(97, undefined, floor);
   L.fruit(95, 'banana', floor - 2);

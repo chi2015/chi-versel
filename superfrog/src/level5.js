@@ -169,7 +169,7 @@ function buildLevel5_2() {
   L.ladder(30, 8, 11);                             // way up at the bow end
   L.cannon(68, -1, 2600, 0, 12); L.cannon(47, -1, 2600, 1300, 12);
   L.block(50, 50, 11, 11);                         // a crate stack: cover from the far gun, hop over it
-  L.line(33, 47, 11, 2); L.line(54, 66, 11, 3); L.treasure(69, 10, 'sapphire');
+  L.line(33, 45, 11, 2); L.line(54, 66, 11, 3);         // stops short of the cannon at 47 L.treasure(69, 10, 'sapphire');
   L.rat(32, 46, 11); L.decor('lantern', 40, 9); L.decor('lantern', 60, 9);
   L.coins(19, 28, 3); L.rat(19, 28, 11); L.pirate(52, 66, 11);
   L.mast(45, 8, 1, [[5, 4]], [[41, 49, 2, 5]]); L.coin(42, 4); L.coin(48, 4); L.fruit(44, 'apple', 0);
@@ -302,7 +302,7 @@ function buildLevel5_4() {
   L.beam(56, 59, 9); L.beam(72, 75, 9);            // beams by the walls: bait the charge here
   L.mast(66, 12, 4, [[7, 3]], [[63, 69, 4, 7]]);
   L.coin(57, 8); L.coin(74, 8); L.coin(64, 6); L.coin(68, 6); L.coin(66, 3);
-  L.coins(49, 52, 3); L.coins(80, 96, 4);
+  L.coins(49, 52, 3); L.coins(80, 92, 4);          // not 96: that is the door
   L.fruit(58, 'cherry', 7); L.fruit(73, 'apple', 7);
   L.decor('wheel', 92); L.decor('barrel', 81); L.decor('lantern', 88, 6);
   L.entities.boss = {

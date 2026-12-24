@@ -1376,15 +1376,15 @@ class Fish extends Phaser.Physics.Arcade.Sprite {
 }
 
 // ---------------------------------------------------------------- Boss: Croc King
-// Stage 4 boss, 7 stomps. Swims the pool (only snout, eyes and crown show; it
+// Stage 4 boss, 5 stomps. Swims the pool (only snout, eyes and crown show; it
 // can't be hit or hurt you then) and rotates three moves:
 //   leap: a trail of bubbles follows the frog's x along the water, stops and
 //         flickers, then the croc bursts straight up there, jaws first (reaches
 //         the low docks, not the high perches)
 //   spit: surfaces with its mouth glowing, then lobs water balls at the frog
-//         (3, or 5 when enraged)
+//         (2, or 3 when enraged)
 //   bask: swims to the central island and lies on it — the only time it can
-//         be stomped (touching its side hurts)
+//         be stomped (touching its side hurts). Every other move is a bask.
 // At 2 HP it enrages: faster swimming, shorter warnings, shorter basking.
 class CrocKing extends Phaser.Physics.Arcade.Sprite {
   constructor(scene, x, y, minX, maxX, triggerX) {
@@ -1396,8 +1396,8 @@ class CrocKing extends Phaser.Physics.Arcade.Sprite {
     this.body.setAllowGravity(false);
     this.body.enable = false;
     this.minX = minX; this.maxX = maxX; this.triggerX = triggerX;
-    this.maxHealth = 7;
-    this.health = 7;
+    this.maxHealth = 5;
+    this.health = 5;
     this.mode = 'sleep';
     this.modeUntil = 0;
     this.invulnerableUntil = 0;
@@ -1429,10 +1429,10 @@ class CrocKing extends Phaser.Physics.Arcade.Sprite {
     this.y = waterY + 4;
   }
 
-  get swimSpeed() { return [0, 230, 200, 170, 150, 135, 120, 110][this.health]; }
-  get pauseMs() { return [0, 700, 900, 1300, 1500, 1700, 1900, 2100][this.health]; }
-  get warnMs() { return this.enraged ? 600 : 900; }
-  get baskMs() { return this.enraged ? 1600 : 2300; }
+  get swimSpeed() { return [0, 170, 150, 130, 115, 100][this.health]; }
+  get pauseMs() { return [0, 1100, 1300, 1500, 1700, 1900][this.health]; }
+  get warnMs() { return this.enraged ? 900 : 1200; }
+  get baskMs() { return this.enraged ? 2600 : 3500; }
 
   isInvulnerable(time) { return time < this.invulnerableUntil; }
   canBeStomped(time) { return this.mode === 'bask' && !this.isInvulnerable(time); }
@@ -1533,7 +1533,7 @@ class CrocKing extends Phaser.Physics.Arcade.Sprite {
         if (Math.floor(time / 90) % 2) this.setTint(0xff9a7a); else this.clearTint();
         if (time >= this.modeUntil) {
           this.clearTint();
-          this.shotsLeft = this.enraged ? 5 : 3;
+          this.shotsLeft = this.enraged ? 3 : 2;
           this.fireBalls(time, player);
           this.setMode('spitDone', 500, time);
         }
@@ -1586,7 +1586,7 @@ class CrocKing extends Phaser.Physics.Arcade.Sprite {
   }
 
   startAttack(time, player) {
-    const kind = ['leap', 'spit', 'bask'][this.attackIndex % 3];
+    const kind = ['leap', 'bask', 'spit', 'bask'][this.attackIndex % 4];
     this.attackIndex += 1;
     if (kind === 'leap') {
       this.setVisible(false);
@@ -2138,7 +2138,8 @@ function spawnShipDecor(scene, type, col, row) {
 //   throw:  winds up, then lobs snowballs at the frog (3, or 5 when enraged)
 //   pound:  crouches, leaps at the frog and slams down: icicles shake loose
 //           from the ceiling (one above the frog), then fall. Its feet freeze
-//           in for ~2 s: the stomp window
+//           in for 4 s (3 s enraged): the stomp window, long enough to dodge
+//           the icicles first
 //   breath: inhales (flashes blue), then breathes a cone of frost along the
 //           floor for ~1 s. Get up on a ledge.
 // At 2 HP it enrages: faster, shorter warnings, more icicles, shorter freeze.
@@ -2190,7 +2191,7 @@ class FrostYeti extends Phaser.Physics.Arcade.Sprite {
   get walkSpeed() { return [0, 130, 115, 100, 90, 80, 70, 60][this.health]; }
   get pauseMs() { return [0, 700, 900, 1100, 1300, 1500, 1700, 1900][this.health]; }
   get windupMs() { return this.enraged ? 450 : 700; }
-  get stuckMs() { return this.enraged ? 1600 : 2300; }
+  get stuckMs() { return this.enraged ? 3000 : 4000; }
   get icicleWarnMs() { return this.enraged ? 550 : 800; }
 
   isInvulnerable(time) { return time < this.invulnerableUntil; }
