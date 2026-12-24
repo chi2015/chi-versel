@@ -9,6 +9,7 @@ Crafty.scene("Level", function() {
 	 var p, down_btn, forward_btn;
 	 var prepend_infinity_interval = null;
 	 var appear_buttons_timeout = null;
+	 var ballTimers = []; // staggered launch of the balls (see startMoving)
 	 var playSounds = true;
 	 var oldMousePos = {};
 	 
@@ -22,11 +23,19 @@ Crafty.scene("Level", function() {
 	  										  w : Crafty("Global").get(0).basicSize * 12,
 	  										  h : Crafty("Global").get(0).basicSize * 12}).bind("Click", function() {
 	  									  	if (game_over || Crafty.isPaused()) return;
-	  									  	if (!Crafty.isPaused()) Crafty.e("Background").setTitle("GAME PAUSED")
-	  									  	.addButton("resume_btn", 
-										function() { Crafty.pause(); Crafty("Background").get(0).destroy(); Crafty.trigger("PlaySound", "pause"); }, 
-										floor.w / 2 - Crafty("Global").get(0).basicSize * 9, 
-										Crafty("Roof").get(0).y + Crafty("Global").get(0).basicSize * 55);
+	  									  	if (!Crafty.isPaused()) {
+	  									  		var g = Crafty("Global").get(0), btnY = Crafty("Roof").get(0).y + g.basicSize * 55;
+	  									  		// On touch devices the same tap can reach a button twice (touchstart
+	  									  		// handler + Crafty's own Click): act on the first one only.
+	  									  		var handled = false;
+	  									  		var pauseBg = Crafty.e("Background").setTitle("GAME PAUSED");
+	  									  		pauseBg.addButton("resume_btn",
+										function() { if (handled) return; handled = true; Crafty.pause(); pauseBg.destroy(); Crafty.trigger("PlaySound", "pause"); },
+										floor.w / 2 - g.basicSize * 20, btnY);
+	  									  		pauseBg.addButton("quit_btn",
+										function() { if (handled) return; handled = true; pauseBg.destroy(); quitToMainScreen(); },
+										floor.w / 2 + g.basicSize * 2, btnY);
+	  									  	}
 	  									  	else if (Crafty("Background").get(0)) Crafty("Background").get(0).destroy();
 	  									  	setTimeout(function() { Crafty.trigger("PlaySound", "pause"); Crafty.pause(); }, 50);
 	  									  }.bind(this));
@@ -287,8 +296,9 @@ Crafty.scene("Level", function() {
 			prepend_infinity_interval = setInterval(prependInfinity, 5000);
 			appear_buttons_timeout = setTimeout(appearButtons, 10000);
 			
-			var i=0, ballTimers = [];
-			
+			var i=0;
+			ballTimers = [];
+
 			function moveBalls() {
 				if (i>1) clearTimeout(ballTimers[i-2]);
 				Crafty("Ball").get(i).direction = direction;
@@ -386,6 +396,29 @@ Crafty.scene("Level", function() {
 		resetVars(r);
 		Crafty.trigger("PlaySound", "start");
 		Crafty.trigger("NextLevel");
+	 }
+
+	 // Pause menu -> "quit" button: abandon the current game and go back to
+	 // the start screen. The engine stays paused (the start screen keeps it
+	 // paused until PLAY); plain JS timers are not paused by Crafty, so
+	 // they are cleared here, or they would fire into the emptied board.
+	 function quitToMainScreen() {
+		 clearInterval(prepend_infinity_interval); prepend_infinity_interval = null;
+		 clearTimeout(appear_buttons_timeout); appear_buttons_timeout = null;
+		 ballTimers.forEach(clearTimeout); ballTimers = [];
+		 destroyButtons();
+		 cancelDirection();
+		 Crafty("Delay").each(function() { this.destroy(); }); // pending brick spawn
+		 Crafty("Ball").each(function() { this.destroy(); });
+		 Crafty("Brick").each(function() { this.destroy(); });
+		 Crafty("ExtraBall").each(function() { this.destroy(); });
+		 level = 0; checkpoint = 1; balls_init = 0; moving_balls = 0;
+		 level_state = "init"; game_over = false;
+		 // the HUD refreshes on EnterFrame, which doesn't run while paused
+		 level_text.text("Level&nbsp;0"); balls_cnt_text.text("");
+		 clearSavedState(); // a refresh shouldn't bring the quit game back
+		 Crafty.trigger("PlaySound", "pause");
+		 showStartScreen();
 	 }
 
 	 // Cheat codes: "GOTO<n>" jumps straight to level n (2-400) instead of
