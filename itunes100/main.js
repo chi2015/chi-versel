@@ -131,23 +131,32 @@ const setActiveTrack = (num, playing) => {
 	}
 	if (playBtn) playBtn.textContent = playing ? 'Pause' : 'Play';
 
-	const infoInner = document.querySelector('.itunes-sticky-info-inner');
-	const infoOuter = document.querySelector('.itunes-sticky-info');
-	if (infoInner && infoOuter) {
-		infoInner.classList.remove('is-marquee');
-		infoInner.style.removeProperty('--marquee-offset');
-		requestAnimationFrame(() => {
-			const overflow = infoOuter.scrollWidth - infoOuter.clientWidth;
-			if (overflow > 0) {
-				infoInner.style.setProperty('--marquee-offset', '-' + overflow + 'px');
-				infoInner.classList.add('is-marquee');
-			}
-		});
-	}
+	updateMarquee();
 
 	currentPlayingNum = num;
 	observeActiveRow(row);
 }
+
+// Scroll the "artist — title" line if it doesn't fit. It can only be measured
+// while the sticky player is shown: while it's hidden (display: none, e.g. right
+// after the first Play click, before the observer shows it) every width reads 0,
+// so this runs again from showSticky() and on resize.
+const updateMarquee = () => {
+	const infoInner = document.querySelector('.itunes-sticky-info-inner');
+	const infoOuter = document.querySelector('.itunes-sticky-info');
+	if (!infoInner || !infoOuter) return;
+	infoInner.classList.remove('is-marquee');
+	infoInner.style.removeProperty('--marquee-offset');
+	requestAnimationFrame(() => {
+		if (!infoOuter.clientWidth) return; // hidden: showSticky() will measure it
+		const overflow = infoOuter.scrollWidth - infoOuter.clientWidth;
+		if (overflow > 0) {
+			infoInner.style.setProperty('--marquee-offset', '-' + overflow + 'px');
+			infoInner.classList.add('is-marquee');
+		}
+	});
+}
+window.addEventListener('resize', () => { if (currentPlayingNum != null) updateMarquee(); });
 
 const observeActiveRow = row => {
 	if (stickyObserver) { stickyObserver.disconnect(); stickyObserver = null; }
@@ -167,8 +176,10 @@ const observeActiveRow = row => {
 const showSticky = on => {
 	const sticky = document.getElementById('sticky-player');
 	if (!sticky) return;
+	const wasOn = sticky.classList.contains('visible');
 	sticky.classList.toggle('visible', !!on);
 	document.body.classList.toggle('has-sticky-player', !!on);
+	if (on && !wasOn) updateMarquee();
 }
 
 const resetStickyPlayer = () => {
