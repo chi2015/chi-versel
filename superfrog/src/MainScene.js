@@ -175,6 +175,9 @@ class MainScene extends Phaser.Scene {
     this.door = this.add.image(
       doorData.col * TILE_SIZE + 16, (doorData.row + 1) * TILE_SIZE, themeTex(this, 'door-locked')
     ).setOrigin(0.5, 1);
+    // Same depth as the frog, but drawn just before it: the frog walks in
+    // front of the door, while scenery around it stays behind the door.
+    this.children.moveBelow(this.door, this.player);
     this.doorTrigger = this.add.zone(
       doorData.col * TILE_SIZE + 16, doorData.row * TILE_SIZE + 16, TILE_SIZE, TILE_SIZE * 2
     );
@@ -377,8 +380,18 @@ class MainScene extends Phaser.Scene {
     });
   }
 
+  /** True when the frog stands on the door's floor with its whole body
+   *  between the door posts — not just brushing the frame or passing by. */
+  isPlayerInsideDoor() {
+    const b = this.player.body, d = this.doorTrigger.body;
+    const pad = 4; // the door art is 40 px wide over a 32 px tile
+    return (b.blocked.down || b.touching.down)
+      && b.left >= d.left - pad && b.right <= d.right + pad
+      && Math.abs(b.bottom - this.door.y) <= 4; // door sprite sits on its floor (origin bottom)
+  }
+
   onDoorOverlap() {
-    if (this.doorUnlocked) { this.completeLevel(); return; }
+    if (this.doorUnlocked) { if (this.isPlayerInsideDoor()) this.completeLevel(); return; }
     if (this.time.now < this.nextLockedHintAt) return;
     this.nextLockedHintAt = this.time.now + 2000;
     SFX.blip();
