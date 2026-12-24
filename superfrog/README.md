@@ -248,16 +248,20 @@ the legend is at the top of `level3.js`.
 | Level | Size (tiles) | Rooms / storeys | New in this level |
 |---|---|---|---|
 | 3-1 Pyramid Gate | 61×32 | 24 / 4 | mazes, ladders and ledge stairs, mummies, bats, dart traps, a gold lever and gate |
-| 3-2 Hall of Traps | 81×39 | 40 / 5 | spiked crushers, fake walls, crumbling floors, scarabs |
-| 3-3 The Labyrinth | 91×46 | 54 / 6 | two lever and gate pairs in sequence (gold, then turquoise), quicksand cellars, everything denser |
+| 3-2 Hall of Traps | 71×32 | 28 / 4 | spiked crushers, fake walls, crumbling floors, scarabs |
+| 3-3 The Labyrinth | 71×39 | 35 / 5 | two lever and gate pairs in sequence (gold, then turquoise), quicksand cellars, everything denser |
+
+3-2 and 3-3 also have a few loops (extra doorways between neighbouring rooms),
+so a wrong turn doesn't mean walking all the way back.
 | 3-4 Mummy Pharaoh | 40×30 | climb + 5-tier chamber | boss (6 stomps) |
 
 ### Tricks and traps
 - **Lever + gate:** walk into a lever to pull it. The gate with the same
   colour (gold, turquoise or red) slides up somewhere else in the maze.
 - **Fake wall:** a doorway that looks like solid brick. The only hint is a
-  faint crack, and it turns see-through while you're inside it. Some coins are
-  behind them.
+  faint crack, and it turns see-through while you're inside it. In 3-2 and
+  3-3 a fake wall only hides a dead-end room with a treasure in it, never the
+  way on or any coins, so you can finish the level without finding them.
 - **Dart trap:** a stone face in a wall. Its nozzle glows for 0.6 s, then it
   fires a dart along the floor every 2.6 s. Jump over it.
 - **Crusher:** a spiked block on a chain. It shakes for 0.45 s, slams down,

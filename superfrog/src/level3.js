@@ -204,6 +204,31 @@ function parsePyramidMap(map, meta) {
 }
 
 /**
+ * Rough "how long is this maze" figure for mazeInfo: room-to-room moves a
+ * player makes visiting every room (coins are everywhere) by always heading
+ * for the nearest unvisited room, then walking to the exit.
+ */
+function mazeTour(adj, start, exit) {
+  const n = adj.length, seen = new Array(n).fill(false);
+  let at = start, moves = 0, left = n - 1; seen[start] = true;
+  const bfs = (from) => {
+    const d = new Array(n).fill(-1); d[from] = 0; const q = [from];
+    while (q.length) { const u = q.shift(); adj[u].forEach((v) => { if (d[v] < 0) { d[v] = d[u] + 1; q.push(v); } }); }
+    return d;
+  };
+  while (left > 0) {
+    const d = bfs(at); let best = -1;
+    for (let i = 0; i < n; i++) if (!seen[i] && d[i] >= 0 && (best < 0 || d[i] < d[best])) best = i;
+    if (best < 0) break;
+    moves += d[best]; at = best; seen[best] = true; left--;
+    // rooms passed on the way count as visited too: mark the BFS path
+    for (let u = best, guard = 0; u !== -1 && guard < n; guard++) { seen[u] = true; const nx = adj[u].find((v) => d[v] === d[u] - 1); if (d[u] === 0) break; u = nx; }
+    left = seen.filter((s) => !s).length;
+  }
+  return moves + bfs(at)[exit];
+}
+
+/**
  * Generate a pyramid maze level.
  *   rw x rh rooms of 10x7 tiles (9 wide, 6 high inside), start bottom-left,
  *   exit door in the room farthest from the start (by maze distance).
@@ -290,10 +315,47 @@ function buildPyramidMaze(opts) {
     entry = e.b;
   });
 
-  // fake-wall doorways (a "dead end" you can walk through)
+  // optional loops (opts.loops): extra doorways between rooms side by side on
+  // the same storey, so a wrong turn doesn't mean walking all the way back.
+  // Greedy: each one joins the pair that is farthest apart by maze distance.
+  // Only rooms on the same side of every gate are joined, so no loop can skip
+  // a lever. No RNG used: the rest of the maze is unchanged by it.
+  const loopEdges = new Set();
+  if (opts.loops) {
+    const compOf = new Array(rw * rh).fill(-1);
+    let nc = 0;
+    for (let i = 0; i < rw * rh; i++) if (compOf[i] < 0) { component(i).forEach((u) => { compOf[u] = nc; }); nc++; }
+    const bfs = (from) => {
+      const d = new Array(rw * rh).fill(-1); d[from] = 0; const qq = [from];
+      while (qq.length) { const u = qq.shift(); adj[u].forEach((v) => { if (d[v] < 0) { d[v] = d[u] + 1; qq.push(v); } }); }
+      return d;
+    };
+    for (let n = 0; n < opts.loops; n++) {
+      let best = null, bestD = 2; // only worth it if the rooms are 3+ moves apart
+      for (let y = 0; y < rh; y++) for (let x = 0; x + 1 < rw; x++) {
+        const u = id(x, y), v = id(x + 1, y);
+        if (adj[u].includes(v) || compOf[u] !== compOf[v] || u === exit || v === exit) continue;
+        const d = bfs(u)[v];
+        if (d > bestD) { bestD = d; best = [u, v]; }
+      }
+      if (!best) break;
+      adj[best[0]].push(best[1]); adj[best[1]].push(best[0]);
+      loopEdges.add(edgeKey(best[0], best[1]));
+    }
+  }
+
+  // fake-wall doorways (a "dead end" you can walk through). With
+  // opts.fakesOffRoute they only ever close off a dead-end side room, which
+  // then holds a treasure and no coins: a bonus secret, never needed to
+  // finish the level (the door wants every coin).
   const fakeEdges = new Set();
   const horizEdges = [];
-  adj.forEach((ns, u) => ns.forEach((v) => { if (u < v && room(u).y === room(v).y && !blocked.has(edgeKey(u, v))) horizEdges.push([u, v]); }));
+  const secretRoom = (u, v) => (adj[v].length === 1 && v !== exit && v !== start && !leverRooms.has(v) && !path.includes(v) ? v : -1);
+  adj.forEach((ns, u) => ns.forEach((v) => {
+    if (!(u < v && room(u).y === room(v).y && !blocked.has(edgeKey(u, v)))) return;
+    if (opts.fakesOffRoute && secretRoom(u, v) < 0 && secretRoom(v, u) < 0) return;
+    horizEdges.push([u, v]);
+  }));
   for (let n = 0; n < (opts.fakes || 0) && horizEdges.length; n++) {
     const [u, v] = horizEdges.splice(Math.floor(rng() * horizEdges.length), 1)[0];
     fakeEdges.add(edgeKey(u, v));
@@ -445,6 +507,12 @@ function buildPyramidMaze(opts) {
   for (let r = 1; r < rows; r++) for (let c = 1; c < cols; c++) {
     if (get(r, c) === '-' && get(r, c - 1) !== '-' && get(r - 1, c) === '.') set(r - 1, c, 'o');
   }
+  // secret rooms behind fake walls hold no coins (see fakesOffRoute above)
+  if (opts.fakesOffRoute) fakeEdges.forEach((key) => {
+    const [u, v] = key.split('-').map(Number);
+    const s = secretRoom(u, v) >= 0 ? v : u, { x, y } = room(s);
+    for (let r = y * H + 1; r < floorRow(y); r++) for (let c = x * W + 1; c < (x + 1) * W; c++) if (get(r, c) === 'o') set(r, c, '.');
+  });
 
   // treasures (no RNG, so the maze itself stays the same): crowns in the deepest
   // dead ends, gems in the other dead ends and in rooms behind fake walls
@@ -470,7 +538,9 @@ function buildPyramidMaze(opts) {
   });
 
   const level = parsePyramidMap(map, { number: opts.number, title: opts.title, theme: opts.theme, movers: movers.map(({ room: _r, ...m }) => m) });
-  level.mazeInfo = { rooms: rw * rh, routeRooms: path.length, storeys: rh, features: counts, gates: gateEdges.length, fakes: fakeEdges.size, treasures: treasuresPlaced };
+  level.mazeInfo = { rooms: rw * rh, routeRooms: path.length, storeys: rh, features: counts, gates: gateEdges.length, fakes: fakeEdges.size, treasures: treasuresPlaced,
+    loops: loopEdges.size, deadEnds: adj.filter((ns, i) => ns.length === 1 && i !== start && i !== exit).length,
+    tour: mazeTour(adj, start, exit) };
   return level;
 }
 
@@ -485,22 +555,24 @@ function buildLevel3_1() {
   });
 }
 
-/** 3-2 Hall of Traps — 8x5 rooms. Adds crushers, fake walls, scarabs, crumbling floors. */
+/** 3-2 Hall of Traps — 7x4 rooms with a few loops. Adds crushers, fake walls
+ *  (hiding side rooms only), scarabs, crumbling floors. */
 function buildLevel3_2() {
   return buildPyramidMaze({
-    number: '3-2', title: 'Hall of Traps', seed: 3207, rw: 8, rh: 5,
-    gates: 1, fakes: 3, ledgeShafts: 0.4, perRoom: [1, 0.7], fruitChance: 0.15,
+    number: '3-2', title: 'Hall of Traps', seed: 3207, rw: 7, rh: 4,
+    gates: 1, fakes: 2, fakesOffRoute: true, loops: 3, ledgeShafts: 0.4, perRoom: [1, 0.7], fruitChance: 0.15,
     crowns: 1, gems: 4,
     atLeast: { crusher: 4, crumble: 3, scarab: 2 },
     features: { spikes: 2, mummy: 2, scarab: 2, bat: 1, dart: 3, crusher: 3, crumble: 2 },
   });
 }
 
-/** 3-3 The Labyrinth — 9x6 rooms. Two levers/gates in sequence, quicksand cellars, everything denser. */
+/** 3-3 The Labyrinth — 7x5 rooms with loops. Two levers/gates in sequence,
+ *  quicksand cellars, everything denser. */
 function buildLevel3_3() {
   return buildPyramidMaze({
-    number: '3-3', title: 'The Labyrinth', seed: 3311, rw: 9, rh: 6,
-    gates: 2, fakes: 4, ledgeShafts: 0.45, perRoom: [1, 0.8], fruitChance: 0.15,
+    number: '3-3', title: 'The Labyrinth', seed: 3313, rw: 7, rh: 5,
+    gates: 2, fakes: 2, fakesOffRoute: true, loops: 4, ledgeShafts: 0.45, perRoom: [1, 0.8], fruitChance: 0.15,
     crowns: 2, gems: 5,
     atLeast: { quicksand: 3, crusher: 4, dart: 4 },
     features: { spikes: 2, mummy: 1, scarab: 2, bat: 1, dart: 3, crusher: 3, crumble: 2, quicksand: 2 },
