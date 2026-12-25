@@ -36,8 +36,12 @@ split into clear files.
   RESUME / QUIT TO MENU; `P` / `Esc` resumes
 - **Game Over / Level Complete screen:** `Space` / tap to retry or continue,
   `Esc` (or tap the "Main Menu" line) to go back to the start screen
-- **Touch devices:** on-screen ◀ ▶ ⤒ buttons appear automatically (detected
-  via `game.device.input.touch`)
+- **Touch devices:** an on-screen d-pad (◀ ▶ ▲ ▼, ▲/▼ climb ladders) and a ⤒
+  jump button appear automatically (detected via `game.device.input.touch`).
+  Multi-touch: hold a direction and tap jump at the same time. The whole
+  lower-left part of the screen steers by the finger's direction from the
+  d-pad centre (diagonals work on ladders), and the whole lower-right part
+  jumps, so small screens don't need exact taps.
 
 3 hits of health (top-left hearts), score/coins top-left. Falling in the pit
 at world's bottom or 3 hits ends the run; reaching the exit door (unlocked once every coin is collected) completes it.

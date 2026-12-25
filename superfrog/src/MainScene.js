@@ -302,7 +302,7 @@ class MainScene extends Phaser.Scene {
     // coming back from the pause menu: forget keys/touches held while paused
     this.listen(this.events, 'resume', () => {
       this.input.keyboard.resetKeys();
-      this.touch.state.left = false; this.touch.state.right = false; this.touch.state.jump = false;
+      this.touch.reset();
       this.prevTouchJump = false;
     });
     this.prevTouchJump = false;
@@ -1171,8 +1171,8 @@ class MainScene extends Phaser.Scene {
     const input = {
       left: this.cursors.left.isDown || this.keys.A.isDown || touchState.left,
       right: this.cursors.right.isDown || this.keys.D.isDown || touchState.right,
-      up: this.cursors.up.isDown || this.keys.W.isDown,
-      down: this.cursors.down.isDown || this.keys.S.isDown,
+      up: this.cursors.up.isDown || this.keys.W.isDown || touchState.up,
+      down: this.cursors.down.isDown || this.keys.S.isDown || touchState.down,
       jump: this.cursors.up.isDown || this.keys.SPACE.isDown || this.keys.W.isDown || touchState.jump,
       jumpJustDown:
         Phaser.Input.Keyboard.JustDown(this.cursors.up) ||
