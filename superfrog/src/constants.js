@@ -3,7 +3,7 @@
 // ============================================================================
 
 // App version (X.Y.Z), shown on the start screen. Bump it with every change — see CLAUDE.md.
-const GAME_VERSION = '1.0.0';
+const GAME_VERSION = '1.0.2';
 
 const TILE_SIZE = 32;
 

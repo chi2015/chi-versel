@@ -217,30 +217,33 @@ function buildLevel5_2() {
 /**
  * 5-3 Stormy Seas — the longest and densest: a fleet strung out across open
  * water, linked by rowboats and lifts. Deeper holds, taller masts with
- * trampolines up to the yards, crossfire from cannons and barrels on every ship.
+ * trampolines up to the yards, cannons and barrels on every ship.
+ * Eased: cannons and barrel chutes fire less often (no gun behind you on the
+ * last ship), slower barrels, rowboats, lifts and birds, calmer sharks, three
+ * pirates fewer. Masthead coins sit at the yard ends (visible from the deck).
  */
 function buildLevel5_3() {
   const L = makeShipLevel(250, 20, 17);
   L.hull(0, 10, 12);
   L.coins(2, 9, 2); L.decor('crate', 3);
   // rowboat to Ship 1
-  L.boat(11, 15, 62); L.arc(12, 16, 13); L.shark(14, 2000, 400, 5);
+  L.boat(11, 15, 50); L.arc(12, 16, 13); L.shark(14, 2800, 400, 5);
   L.hull(18, 64, 12); L.ladder(18, 12, 15); L.hull(54, 64, 9);
   L.mast(30, 12, 2, [[9, 4], [6, 3]], [[26, 34, 6, 9], [27, 33, 3, 6]]);
-  L.coin(27, 8); L.coin(33, 8); L.coin(28, 5); L.coin(32, 5); L.coin(29, 1); L.treasure(31, 1, 'crown');
+  L.coin(27, 8); L.coin(33, 8); L.coin(28, 5); L.coin(32, 5); L.coin(34, 8); L.treasure(31, 1, 'crown');
   L.hold(36, 52, 13, 15); L.ladder(36, 12, 15); L.ladder(52, 12, 15);
   L.block(46, 46, 15, 15);                          // bulkhead to hop
   L.line(38, 50, 15, 3); L.treasure(46, 13, 'ruby'); L.rat(37, 45, 15); L.rat(47, 51, 15);
   L.decor('lantern', 40, 13); L.decor('lantern', 48, 13);
-  L.cannon(53, -1, 2400, 0); L.chute(63, -1, 3400, 600, 135);
-  L.coins(20, 51, 3); L.coins(55, 63, 2); L.pirate(38, 50); L.pirate(20, 28); L.rat(55, 62);
-  L.parrot(22, 50, 7, 1.3, 84); L.gull(20, 60, 3, 1.2, 84);
+  L.cannon(53, -1, 3400, 0); L.chute(63, -1, 4400, 600, 110);
+  L.coins(20, 51, 3); L.coins(55, 63, 2); L.pirate(38, 50); L.rat(55, 62);
+  L.parrot(22, 50, 7, 1.2, 74); L.gull(20, 60, 3, 1.2, 74);
   // open water: a lift from the sea up to a lone crow's-nest platform, then a rowboat
-  L.lift(67, 13, 2, 5, 3600); L.line(67, 68, 9);
+  L.lift(67, 13, 2, 5, 4400); L.line(67, 68, 9);
   L.beam(70, 73, 9); L.treasure(72, 8, 'pearl');
-  L.boat(74, 80, 70); L.arc(76, 80, 13);
-  L.shark(69, 1900, 200, 6); L.shark(78, 1900, 1100, 6);
-  L.gull(65, 85, 6, 1.4, 86);
+  L.boat(74, 80, 52); L.arc(76, 80, 13);
+  L.shark(69, 2800, 200, 5); L.shark(78, 2800, 1400, 5);
+  L.gull(65, 85, 6, 1.2, 74);
   // Ship 2: a galleon with a deep two-level hold
   L.hull(83, 150, 12); L.ladder(83, 12, 15);
   L.hold(88, 130, 13, 15); L.ladder(88, 12, 15); L.ladder(130, 12, 15);
@@ -249,30 +252,30 @@ function buildLevel5_3() {
   L.rat(90, 106, 15); L.rat(110, 128, 15); L.decor('lantern', 104, 13); L.decor('lantern', 124, 13);
   L.mast(100, 12, 2, [[9, 4], [6, 3]], [[96, 104, 6, 9], [97, 103, 3, 6]]);
   L.mast(122, 12, 2, [[9, 4], [6, 3]], [[118, 126, 6, 9], [119, 125, 3, 6]]);
-  L.coin(97, 8); L.coin(103, 8); L.coin(98, 5); L.coin(102, 5); L.coin(100, 1);
-  L.coin(119, 8); L.coin(125, 8); L.coin(120, 5); L.coin(124, 5); L.coin(122, 1);
+  L.coin(97, 8); L.coin(103, 8); L.coin(98, 5); L.coin(102, 5); L.coin(104, 8);
+  L.coin(119, 8); L.coin(125, 8); L.coin(120, 5); L.coin(124, 5); L.coin(126, 8);
   L.bounce(110); L.beam(109, 113, 7); L.line(110, 112, 6); L.treasure(111, 3, 'sapphire');
-  L.cannon(133, -1, 2200, 300); L.cannon(148, -1, 2200, 1400);
-  L.hull(140, 150, 9); L.chute(149, -1, 3000, 0, 140);
-  L.coins(84, 139, 3); L.coins(141, 149, 2); L.pirate(105, 118); L.pirate(134, 139); L.pirate(84, 95); L.rat(141, 148);
-  L.parrot(90, 130, 7, 1.4, 88); L.parrot(110, 140, 4, 1.2, 84);
+  L.cannon(133, -1, 3400, 300); L.cannon(148, -1, 3400, 2000);
+  L.hull(140, 150, 9); L.chute(149, -1, 4200, 0, 110);
+  L.coins(84, 139, 3); L.coins(141, 149, 2); L.pirate(105, 118); L.pirate(134, 139); L.rat(141, 148);
+  L.parrot(90, 130, 7, 1.2, 76); L.parrot(110, 140, 4, 1.2, 74);
   // gap: two lifts over shark water
-  L.lift(152, 12, 2, 4, 3000); L.lift(156, 11, 2, 4, 3400);
+  L.lift(152, 12, 2, 4, 4200); L.lift(156, 11, 2, 4, 4600);
   L.line(152, 153, 8); L.line(156, 157, 7);
-  L.shark(154, 1800, 0, 6); L.shark(158, 1800, 900, 6); L.gull(150, 160, 4, 1.2, 88);
+  L.shark(154, 2800, 0, 5); L.shark(158, 2800, 1400, 5);
   // Ship 3: low deck, high stern, crossfire
   L.hull(159, 214, 12); L.ladder(159, 12, 15);
   L.hold(166, 186, 13, 15); L.ladder(166, 12, 15); L.ladder(186, 12, 15);
   L.line(168, 184, 15, 2); L.rat(168, 184, 15); L.treasure(176, 14, 'emerald');
-  L.cannon(196, -1, 2400, 600); L.cannon(161, 1, 2400, 1800);
+  L.cannon(196, -1, 3400, 600);
   L.mast(178, 12, 2, [[9, 4], [6, 3]], [[174, 182, 6, 9], [175, 181, 3, 6]]);
   L.coin(175, 8); L.coin(181, 8); L.coin(176, 5); L.coin(180, 5); L.fruit(178, 'cherry', 1);
-  L.hull(200, 214, 9); L.chute(213, -1, 3200, 900, 145);
-  L.coins(160, 198, 3); L.coins(201, 212, 2); L.pirate(170, 186); L.pirate(201, 212); L.pirate(188, 198);
+  L.hull(200, 214, 9); L.chute(213, -1, 4400, 900, 110);
+  L.coins(160, 198, 3); L.coins(201, 212, 2); L.pirate(170, 186); L.pirate(201, 212);
   L.mushroom(190);
-  L.parrot(162, 210, 7, 1.4, 88); L.gull(170, 212, 3, 1.2, 86);
+  L.parrot(162, 210, 7, 1.2, 76); L.gull(170, 212, 3, 1.2, 74);
   // last rowboat to the quay
-  L.boat(215, 221, 72); L.arc(217, 221, 13); L.shark(219, 1700, 600, 6);
+  L.boat(215, 221, 52); L.arc(217, 221, 13); L.shark(219, 2800, 600, 5);
   L.hull(224, 249, 12); L.ladder(224, 12, 15);
   L.coins(225, 244, 2); L.rat(226, 236); L.pirate(238, 246);
   L.fruit(232, 'banana'); L.decor('anchor', 247); L.decor('crate', 228); L.decor('barrel', 229);

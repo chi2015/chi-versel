@@ -183,54 +183,58 @@ function buildLevel4_2() {
 /**
  * 4-3 Rapids — longest and densest. Adds the rapids: logs that drift one way
  * and reappear upstream, so you have to ride and hop between them.
+ * Eased: every rapids stretch flows WITH you, is split by a solid island
+ * (at most ~12 columns of drifting logs in a row), runs slow with almost no
+ * gaps between logs, and starts/ends flush with the land (walk on, walk off);
+ * wide calm rafts, only two slow fish, fewer dragonflies and crabs.
  */
 function buildLevel4_3() {
   const L = makeRiverLevel(240, 16, 12);
   L.land(0, 12, 11);
   L.coins(2, 11, 2); L.crab(3, 11); L.tree(2, 1); L.decor('rock', 11);
-  // Zone 1: first rapids (drifting logs left -> right)
-  L.drift(14, 34, 11, 3, 70, 3);
+  // Zone 1: first rapids (drifting logs left -> right), an island halfway
+  L.land(23, 25, 11);
+  L.drift(13, 22, 11, 3, 45, 2); L.drift(26, 36, 11, 3, 45, 3);
   [17, 22, 27, 32].forEach((c) => L.coin(c, 8));
   L.land(37, 40, 11); L.crab(37, 40); L.coins(37, 40, 3);
-  L.fly(14, 36, 7, 1.3, 86); L.fish(25, 1900, 500, 4);
+  L.fly(14, 36, 7, 1.3, 76);
   // Zone 2: lilies and fish
   [43, 46, 49, 52].forEach((c) => { L.lily(c); L.coin(c, 9); });
-  L.fish(45, 1900, 0, 4); L.fish(51, 1900, 950, 4); L.fly(42, 54, 7, 1.0, 84);
+  L.fish(48, 2800, 0, 4);
   L.land(55, 58, 10); L.crab(55, 58); L.coins(55, 58, 3);
-  // Zone 3: wide rapids with two lanes (low fast, high slower)
-  L.drift(60, 88, 11, 3, 85, 4);
-  L.drift(60, 88, 8, 2, 55, 3);
-  [64, 70, 76, 82].forEach((c) => L.coin(c, 5));
-  L.fish(74, 2100, 400, 5);
-  L.fly(60, 88, 6, 1.4, 88);
+  // Zone 3: wide rapids, split by an island
+  L.land(73, 75, 11);
+  L.drift(59, 72, 11, 3, 45, 3); L.drift(76, 90, 11, 3, 45, 4);
+  [64, 70, 76, 82].forEach((c) => L.coin(c, 8));
+  L.fly(60, 88, 5, 1.2, 76);
   L.land(91, 95, 11); L.coins(91, 95, 2); L.crab(91, 95); L.mushroom(94);
   // Zone 4: rafts over fish water
-  L.raft(98, 10, 2, 1.5, 2000); L.raft(103, 9, 2, 1.5, 2300); L.raft(108, 10, 2, 1.5, 1900);
+  L.raft(98, 10, 3, 1.2, 2600); L.raft(103, 9, 3, 1.2, 2900); L.raft(108, 10, 3, 1.2, 2500);
   [98, 103, 108].forEach((c) => L.coin(c, 6));
-  L.fish(101, 1800, 0, 4); L.fish(106, 1800, 900, 4);
+  L.fish(101, 2800, 0, 4);
   L.dock(112, 115, 9);
-  L.fly(97, 116, 6, 1.3, 88);
-  // Zone 5: rapids flowing right -> left (against you)
-  L.drift(118, 140, 11, 3, -75, 3);
+  // Zone 5: more rapids, an island halfway
+  L.land(128, 130, 11);
+  L.drift(116, 127, 11, 3, 45, 3); L.drift(131, 142, 11, 3, 45, 3);
   [121, 127, 133, 138].forEach((c) => L.coin(c, 8));
   L.land(143, 147, 11); L.crab(143, 147); L.coins(143, 147, 2);
-  L.fish(130, 2000, 600, 4); L.fish(124, 2000, 1500, 4); L.fly(118, 141, 6, 1.3, 90);
+  L.fly(118, 141, 5, 1.2, 78);
   // Zone 6: islands, docks and logs mixed
   [[150, 151, 10], [156, 157, 11]].forEach(([a, b, t]) => L.land(a, b, t));
   L.lily(153);
-  L.log(159, 168, 10, 3, 66); L.coin(163, 7);
+  L.log(159, 168, 10, 3, 52); L.coin(163, 7);
   L.dock(171, 173, 9);
-  L.raft(176, 10, 2, 1.4, 2100);
+  L.raft(176, 10, 3, 1.2, 2600);
   L.land(179, 181, 10); L.crab(179, 181);
-  L.lily(184); L.lily(187);
-  L.drift(189, 205, 11, 3, 80, 2);
+  L.lily(184); L.land(187, 188, 11);   // solid ground to wait on before the rapids
+  L.land(197, 198, 11);
+  L.drift(189, 196, 11, 3, 45, 2); L.drift(199, 207, 11, 3, 45, 2);
   [150, 156, 171, 176, 184, 187, 194, 200].forEach((c) => L.coin(c, c === 176 ? 7 : 8));
-  L.fish(154, 1900, 200, 4); L.fish(169, 1900, 1100, 4); L.fish(186, 1700, 500, 4); L.fish(198, 1800, 1300, 4);
-  L.fly(148, 180, 7, 1.4, 90); L.fly(182, 206, 6, 1.3, 90);
+  L.fly(148, 180, 6, 1.2, 80);
   // Zone 7: far bank
   L.land(208, 239, 11);
   L.coins(209, 232, 2); L.crab(209, 218); L.crab(221, 231);
-  L.fly(209, 234, 7, 1.3, 88); L.crab(234, 239);
+  L.fly(209, 234, 7, 1.3, 80);
   L.fruit(214, 'apple'); L.mushroom(226);
   L.tree(211, 1.1); L.tree(229, 0.9); L.decor('reeds', 220); L.decor('cattail', 238);
   return L.finish('4-3', 'Rapids', 235);

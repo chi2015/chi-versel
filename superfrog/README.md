@@ -315,7 +315,7 @@ only coins and fruit.
 |---|---|---|---|
 | 4-1 River Bend | 180 | 10.0 | water, island hopping, docks, floating logs, crabs, dragonflies, leaping fish |
 | 4-2 Lily Marsh | 210 | 11.4 | sinking lily pads, bobbing rafts, faster logs, more fish |
-| 4-3 Rapids | 240 | 12.1 | rapids: logs drifting one way that reappear upstream (two lanes, and one stretch flowing against you) |
+| 4-3 Rapids | 240 | 12.1 | rapids: logs drifting downstream that reappear upstream; every stretch flows with you, is split by an island and starts/ends flush with the land; wide calm rafts, few fish |
 | 4-4 Croc King | 110 | — | boss (5 stomps) |
 
 ### River mechanics
@@ -360,7 +360,7 @@ and **treasure chests** (3000).
 |---|---|---|---|
 | 5-1 Harbour | 190 | 10.0 | pier and two moored ships: masts, holds, cannons, rolling barrels, a rowboat, a sail trampoline, rats, pirates, parrots, gulls, sharks |
 | 5-2 Gun Deck | 220 | 11.8 | two-level warships: cannons firing along the gun deck, a cargo well with a lift, a high stern castle with the exit on top |
-| 5-3 Stormy Seas | 250 | 12.4 | open water between ships crossed by lifts and rowboats, deep holds with shelves, crossfire from cannons facing each other |
+| 5-3 Stormy Seas | 250 | 12.4 | open water between ships crossed by lifts and rowboats, deep holds with shelves, cannons and barrel chutes on every ship; eased: slower guns, barrels, boats and lifts, calmer sharks, fewer pirates |
 | 5-4 Captain Barnacle | 100 | — | boss (6 stomps) |
 
 ### Ship mechanics (tuning in `SHIP` in `constants.js`)

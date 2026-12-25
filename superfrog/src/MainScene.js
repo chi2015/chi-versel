@@ -735,10 +735,12 @@ class MainScene extends Phaser.Scene {
       }
     });
     (e.drifters || []).forEach((l) => {
+      // spread the logs evenly over the distance a log actually travels before it wraps
+      // (minX..maxX), so they stay evenly spaced forever instead of bunching up in pairs
+      const minX = l.minCol * T, maxX = l.maxCol * T - (l.width - 1) * T;
       for (let k = 0; k < l.count; k++) {
-        const span = (l.maxCol - l.minCol) * T;
-        this.movers.push(new MovingPlatform(this, l.minCol * T + (span / l.count) * k, l.row * T, `log-${l.width}`,
-          { mode: 'drift', minX: l.minCol * T, maxX: l.maxCol * T - (l.width - 1) * T, speed: l.speed }));
+        this.movers.push(new MovingPlatform(this, minX + ((maxX - minX) / l.count) * k, l.row * T, `log-${l.width}`,
+          { mode: 'drift', minX, maxX, speed: l.speed }));
       }
     });
     (e.lilies || []).forEach((l) => this.lilies.push(new LilyPad(this, l.col * T + 16, level.waterRow * T - 3)));
