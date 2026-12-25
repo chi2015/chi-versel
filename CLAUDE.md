@@ -44,3 +44,20 @@ This is a single-process Express app that serves a portfolio of small static "mi
 ### Sub-app conventions
 
 The static sub-apps under `albums/`, `playlist/`, `itunes100/`, etc., are each their own world (different frameworks, different build artifacts checked in directly — e.g. `albums/` ships a CRA `static/` build, `playlist/` ships hand-written Vue 2 + vendored libs). Don't try to unify them. When a change is scoped to one sub-app, stay inside that directory; the only cross-cutting wiring is the static mount + `menu.js` entry.
+
+### App versions (required on every change)
+
+These sub-apps carry a semantic version `X.Y.Z`, shown in their UI:
+
+| App | Version constant | Shown on |
+|---|---|---|
+| `superfrog/` | `GAME_VERSION` in [superfrog/src/constants.js](superfrog/src/constants.js) | start screen, bottom-right |
+| `bbb/` | `BBB_VERSION` in [bbb/game.js](bbb/game.js) | start screen, under the PLAY button |
+| `itunes100/` | `APP_VERSION` in [itunes100/main.js](itunes100/main.js) | under the page heading |
+
+Whenever you change one of these apps, bump its version once for that piece of work, in the same change:
+- **Z (patch), minor update:** small fixes and tweaks, e.g. a bug fix, moving a coin, balancing numbers, copy changes.
+- **Y (minor), usual update:** new features or noticeable behaviour changes, e.g. new controls, a new level, a new screen. Reset Z to 0.
+- **X (major), major update:** big reworks or a new stage or game mode that changes the app as a whole. Reset Y and Z to 0.
+
+Bump the highest level that applies; several changes in one request still get one bump. Also bump the `?v=` cache-buster of every changed JS/CSS file in the app's `index.html` (superfrog's scripts have none). Mention the new version in your reply.

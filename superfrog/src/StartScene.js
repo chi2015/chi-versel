@@ -44,6 +44,9 @@ class StartScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '14px', color: '#ffffffcc',
     }).setOrigin(0.5));
     this.select(0, true);
+    this.menuGroup.add(this.add.text(width - 12, height - 10, `v${GAME_VERSION}`, {
+      fontFamily: 'monospace', fontSize: '13px', color: '#ffffff99',
+    }).setOrigin(1, 1));
     this.menuGroup.add(this.add.text(width / 2, 428, `HIGH SCORE: ${HighScore.best}`, {
       fontFamily: 'monospace', fontSize: '24px', color: '#ffe066', stroke: '#000000', strokeThickness: 5,
     }).setOrigin(0.5));

@@ -130,7 +130,8 @@ function buildLevel5_1() {
   L.hull(66, 124, 12); L.ladder(66, 12, 15); L.hull(113, 124, 9);
   L.mast(76, 12, 3, [[9, 4], [6, 3]], [[72, 80, 6, 9], [73, 79, 3, 6]]);
   L.mast(103, 12, 3, [[9, 4], [6, 3]], [[99, 107, 6, 9], [100, 106, 3, 6]]);
-  L.coin(73, 8); L.coin(79, 8); L.coin(74, 5); L.coin(78, 5); L.coin(76, 1);
+  // (80, 8) at the yard's end: up at the masthead (row 1) it looked like the pole's gold knob and sat off-screen from the deck
+  L.coin(73, 8); L.coin(79, 8); L.coin(74, 5); L.coin(78, 5); L.coin(80, 8);
   L.coin(100, 8); L.coin(106, 8); L.coin(101, 5); L.coin(105, 5); L.treasure(103, 1, 'emerald');
   L.bounce(88); L.beam(87, 91, 7); L.line(88, 90, 6); L.treasure(91, 5, 'ruby');
   L.hold(80, 98, 13, 15); L.ladder(82, 12, 15); L.ladder(96, 12, 15);

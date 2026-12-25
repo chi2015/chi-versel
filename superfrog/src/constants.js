@@ -2,6 +2,9 @@
 // constants.js — shared config, tile IDs, and palette (Superfrog-ish colors)
 // ============================================================================
 
+// App version (X.Y.Z), shown on the start screen. Bump it with every change — see CLAUDE.md.
+const GAME_VERSION = '1.0.0';
+
 const TILE_SIZE = 32;
 
 // Tile grid indices used by level.js / MainScene tilemap layers

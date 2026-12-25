@@ -1,5 +1,8 @@
 'use strict';
 
+// App version (X.Y.Z), shown on the start screen. Bump it with every change — see CLAUDE.md.
+var BBB_VERSION = '1.0.0';
+
 var WebAudioSounds = (function() {
     var AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;

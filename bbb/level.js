@@ -470,6 +470,11 @@ Crafty.scene("Level", function() {
 		 }).textAlign('center').textColor('#ffffffaa')
 		   .textFont({ size: (g.basicSize * 3.4) + 'px' })
 		   .text('(optional - leave blank to play normally)');
+		 var version = Crafty.e("2D, DOM, Text").attr({
+			 x: 0, y: roofY + g.basicSize * 95, z: 3, w: Crafty.viewport.width,
+		 }).textAlign('center').textColor('#999999')
+		   .textFont({ size: (g.basicSize * 3) + 'px' })
+		   .text('v' + BBB_VERSION);
 
 		 // Pause the engine while the start screen is up: nothing has been
 		 // placed yet (no balls/bricks), so a stray tap on the background
@@ -486,6 +491,7 @@ Crafty.scene("Level", function() {
 			 finished = true;
 			 if (input.parentNode) input.parentNode.removeChild(input);
 			 hint.destroy();
+			 version.destroy();
 			 bg.destroy();
 			 Crafty.pause(false);
 			 return true;
