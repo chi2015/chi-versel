@@ -53,7 +53,7 @@ These sub-apps carry a semantic version `X.Y.Z`, shown in their UI:
 |---|---|---|
 | `superfrog/` | `GAME_VERSION` in [superfrog/src/constants.js](superfrog/src/constants.js) | start screen, bottom-right |
 | `bbb/` | `BBB_VERSION` in [bbb/game.js](bbb/game.js) | start screen, under the PLAY button |
-| `itunes100/` | `APP_VERSION` in [itunes100/main.js](itunes100/main.js) | under the page heading |
+| `itunes100/` | `APP_VERSION` in [itunes100/main.js](itunes100/main.js) | page footer |
 
 Whenever you change one of these apps, bump its version once for that piece of work, in the same change:
 - **Z (patch), minor update:** small fixes and tweaks, e.g. a bug fix, moving a coin, balancing numbers, copy changes.

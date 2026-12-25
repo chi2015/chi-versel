@@ -6,22 +6,31 @@ html, body {
 	height: 100%;
 }
 
+body {
+	margin: 0; /* the 8px now comes from .main-block's padding, so the page is exactly one screen tall */
+}
+
 .main-block {
 	position: relative;
-	height: 100%;
+	min-height: 100%;
+	box-sizing: border-box;
+	padding: 8px 8px 32px; /* 32px: room for the footer; the top padding also stops h1's margin collapsing through */
 	text-align: center;
 }
 
 h1 {
 	color: grey;
-	margin-bottom: 0;
 }
 
-.app-version {
+/* footer: pinned to the bottom of the page (window bottom when the list is short) */
+.app-footer {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 8px;
 	color: #aaa;
 	font-size: 11px;
 	font-weight: normal;
-	margin-bottom: 14px;
 }
 
 label {

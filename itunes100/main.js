@@ -1,5 +1,5 @@
-// App version (X.Y.Z), shown under the page heading. Bump it with every change — see CLAUDE.md.
-const APP_VERSION = '1.0.0';
+// App version (X.Y.Z), shown in the page footer. Bump it with every change — see CLAUDE.md.
+const APP_VERSION = '1.0.1';
 document.getElementById('app-version').textContent = 'v' + APP_VERSION;
 
 const countries = {
