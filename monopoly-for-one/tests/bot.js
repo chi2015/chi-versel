@@ -51,21 +51,34 @@ export function playGame(rng, { groups = null, reserve = 3000 } = {}, onStep = (
     if (!p) {
       const mine = Object.keys(s.props).map(Number);
       const back = mine.find((x) => E.canBuyBack(s, x) && E.cash(s) - E.buyBackPrice(x) >= reserve);
-      const site = mine.filter((x) => E.canBuild(s, x) && E.cash(s) - BOARD[x].build >= reserve)
+      const site = mine.filter((x) => E.canBuild(s, x) && (s.card ?? 0) >= BOARD[x].build)
         .sort((a, b) => { const g = (x) => (BOARD[x].rents[s.props[x].b + 1] - BOARD[x].rents[s.props[x].b]) / BOARD[x].build; return g(b) - g(a); })[0];
       if (back !== undefined) E.buyBack(s, back);
       else if (site !== undefined) E.build(s, site);
       else E.roll(s, rng);
     } else if (p.type === 'pay') {
-      if (E.cash(s) >= p.amount) payCash(s, rng);
+      if (p.cardOnly) E.pay(s, { card: p.amount }, rng);
+      else if (E.cash(s) >= p.amount) payCash(s, rng);
+      else if (!p.cashOnly && E.spendable(s) >= p.amount) E.pay(s, { notes: { ...s.cash }, card: p.amount - E.cash(s) }, rng);
       else raiseMoney(s);
-    } else if (p.type === 'income') E.takeIncome(s, 'cash');
+    } else if (p.type === 'income') {
+      const places = E.incomePlaces(s, p.amount, p.cashOnly);
+      const builder = Object.keys(s.props).some((x) => BOARD[x].type === 'street' && E.fullGroup(s, BOARD[x].group));
+      E.takeIncome(s, builder && places.includes('card') && E.cash(s) >= reserve ? 'card' : places[0]);
+    }
     else if (p.type === 'buy') {
       const wanted = !groups || groups.includes(BOARD[p.pos].group);
       if (wanted && E.cash(s) - p.price >= reserve) E.buy(s);
       else E.dontBuy(s);
     } else if (p.type === 'casino') E.leaveCasino(s);
-    else if (p.type === 'bank') E.leaveBank(s);
+    else if (p.type === 'bank') {
+      // houses are paid by card: open one, and keep the money above the reserve on it while there is a group to build on
+      if (s.card === null && !p.rescue) E.openCard(s);
+      else if (!p.rescue && Object.keys(s.props).some((x) => E.fullGroup(s, BOARD[x].group) && BOARD[x].type === 'street') && E.cash(s) - reserve >= 100) {
+        E.transfer(s, 'cash', 'card', E.cash(s) - reserve);
+        payCash(s, rng);
+      } else E.leaveBank(s);
+    }
     onStep(s);
   }
   return s;

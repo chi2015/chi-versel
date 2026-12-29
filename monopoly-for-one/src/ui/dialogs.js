@@ -1,7 +1,7 @@
 // HTML of everything the player can be asked. No state changes here.
 import * as E from '../engine.js';
 import { BOARD, GROUPS, members } from '../board.js';
-import { DENOMS, CIRCLES, HOTEL, BET_MIN, BET_MAX, BET_STEP, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, LOAN, MORTGAGE_MOVES, GAME_VERSION } from '../constants.js';
+import { DENOMS, CIRCLES, HOTEL, BET_MIN, BET_MAX, BET_STEP, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, INCOME_CASH_BELOW, INCOME_CARD_ABOVE, LOAN, MORTGAGE_MOVES, GAME_VERSION } from '../constants.js';
 import { usd, sum, count, toNotes } from '../money.js';
 import { pile, note } from './notes.js';
 import { bankCard, cardWithBalance } from './card.js';
@@ -48,7 +48,7 @@ export function propActions(s, pos, brief = false) {
   const space = BOARD[pos];
   const data = `data-pos="${pos}"`;
   const out = [];
-  if (E.canBuild(s, pos)) out.push(btn('build', `Build ${s.props[pos].b === HOTEL - 1 ? 'hotel' : 'house'} ${usd(space.build)}`, { cls: 'small primary', data, k: `build${pos}`, disabled: E.spendable(s) < space.build }));
+  if (E.canBuild(s, pos)) out.push(btn('build', `Build ${s.props[pos].b === HOTEL - 1 ? 'hotel' : 'house'} ${usd(space.build)}`, { cls: 'small primary', data, k: `build${pos}`, disabled: s.card !== null && s.card < space.build }));
   if (!brief && E.canSellBuilding(s, pos)) out.push(btn('sell', `Sell ${s.props[pos].b === HOTEL ? 'hotel' : 'house'} +${usd(E.buildingSale(pos))}`, { cls: 'small', data, k: `sell${pos}` }));
   if (!brief && E.canMortgage(s, pos)) out.push(btn('mortgage', `Mortgage +${usd(E.mortgageValue(pos))}`, { cls: 'small', data, k: `mort${pos}` }));
   if (E.canBuyBack(s, pos)) out.push(btn('buyback', `Buy back ${usd(E.buyBackPrice(pos))}`, { cls: 'small primary', data, k: `back${pos}`, disabled: E.spendable(s) < E.buyBackPrice(pos) }));
@@ -85,6 +85,7 @@ const PAY_TITLE = {
 };
 
 export function cardPart(s, p, ui) {
+  if (p.cardOnly) return Math.min(p.amount, s.card ?? 0);
   if (p.cashOnly || s.card === null || ui.method === 'cash') return 0;
   if (ui.method === 'card') return Math.min(p.amount, s.card);
   return Math.min(s.card, Math.max(0, p.amount - sum(ui.tray)));
@@ -100,15 +101,16 @@ export function walletStacks(s, tray = null) {
 }
 
 export function payDialog(s, p, ui) {
-  const tray = ui.method === 'card' && s.card !== null && !p.cashOnly ? {} : ui.tray;
+  const tray = p.cardOnly || (ui.method === 'card' && s.card !== null && !p.cashOnly) ? {} : ui.tray;
   const inTray = sum(tray);
   const byCard = cardPart(s, p, ui);
   const missing = p.amount - inTray - byCard;
-  const choose = s.card !== null && !p.cashOnly;
-  const cashUsed = !(choose && ui.method === 'card');
+  const choose = s.card !== null && !p.cashOnly && !p.cardOnly;
+  const cashUsed = !p.cardOnly && !(choose && ui.method === 'card');
   const short = p.must && E.spendable(s) < p.amount;
   const seg = (id, label) => `<button class="seg" data-act="method" data-m="${id}" data-k="m${id}" aria-pressed="${ui.method === id}">${label}</button>`;
-  const notes = p.kind === 'loan' && p.data.interest ? `<p class="muted">${usd(p.data.interest)} interest and ${usd(p.amount - p.data.interest)} of the loan. You will still owe ${usd(p.data.after)}.</p>` : '';
+  const only = p.cardOnly ? '<p class="muted">Houses and hotels are paid by card only.</p>' : p.kind === 'bet' ? '<p class="muted">The casino takes cash only.</p>' : '';
+  const notes = only + (p.kind === 'loan' && p.data.interest ? `<p class="muted">${usd(p.data.interest)} interest and ${usd(p.amount - p.data.interest)} of the loan. You will still owe ${usd(p.data.after)}.</p>` : '');
   const status = missing > 0 ? `<b class="missing">${usd(missing)} missing</b>` : missing < 0 ? `<b class="ok">${usd(-missing)} change</b>` : '<b class="ok">Exact</b>';
 
   const raise = short ? `<div class="raise"><h3>Raise money</h3><p>You have ${usd(E.spendable(s))} in cash and on the card. You need ${usd(p.amount)}.</p><div class="actions wrap left">
@@ -130,25 +132,26 @@ export function payDialog(s, p, ui) {
 
 export function incomeDialog(s, p) {
   const to = { cash: 'Take the cash', card: 'Put on my card' };
-  const places = ['cash', ...(s.card === null ? [] : ['card'])]; // the deposit is topped up only in a bank
-  const last = places.includes(s.incomeTo) ? s.incomeTo : 'cash';
+  const places = E.incomePlaces(s, p.amount, p.cashOnly);
+  const last = places.includes(s.incomeTo) ? s.incomeTo : places[0];
+  const rule = p.cashOnly ? 'The casino pays in cash only.' : s.card === null ? '' : places.length > 1 ? '' : places[0] === 'cash' ? `Under ${usd(INCOME_CASH_BELOW)} is paid in cash only.` : `Over ${usd(INCOME_CARD_ABOVE)} goes on the card only.`;
   const notes = toNotes(p.amount);
-  return sheet('You receive money', `<p class="amount plus">+${usd(p.amount)}</p><p class="muted">${p.reason}</p>
+  return sheet('You receive money', `<p class="amount plus">+${usd(p.amount)}</p><p class="muted">${p.reason}${rule ? ` ${rule}` : ''}</p>
     <div class="tray has given" id="given">${DENOMS.filter((d) => notes[d]).map((d) => `<span class="stack">${pile(d, notes[d])}<span class="stack-n">${notes[d]}</span></span>`).join('')}</div>
     <div class="actions">${places.map((x) => btn('take', to[x], { cls: x === last ? 'primary' : '', data: `data-to="${x}"`, k: `take${x}` })).join('')}</div>`, 'narrow');
 }
 
 export function casinoDialog(s, p, ui) {
   const n = ui.bet.numbers.length;
-  const can = E.spendable(s) >= BET_MIN;
-  const max = Math.min(BET_MAX, Math.floor(E.spendable(s) / BET_STEP) * BET_STEP);
+  const can = E.cash(s) >= BET_MIN; // the casino takes and pays cash only
+  const max = Math.min(BET_MAX, Math.floor(E.cash(s) / BET_STEP) * BET_STEP);
   const bet = Math.min(ui.bet.amount, Math.max(BET_MIN, max));
   const r = n ? E.casinoPays(bet, n) : null;
   return sheet('Casino', `<p>${p.sent ? 'You were sent here: the circle counts, without a loan payment. ' : ''}Choose one or more numbers. One die is rolled.</p>
     <div class="faces" role="group" aria-label="Your numbers">${[1, 2, 3, 4, 5, 6].map((x) => `<button class="face" data-act="face" data-n="${x}" data-k="f${x}" aria-pressed="${ui.bet.numbers.includes(x)}">${dieFace(x)}</button>`).join('')}</div>
     <label class="slider">Your bet <b id="bet-value">${usd(bet)}</b><input type="range" id="bet" data-k="bet" min="${BET_MIN}" max="${Math.max(BET_MIN, max)}" step="${BET_STEP}" value="${bet}" ${can ? '' : 'disabled'}></label>
     <div class="odds">${Object.entries(CASINO_MULTIPLIER).map(([k, m]) => `<span class="${Number(k) === n ? 'now' : ''}"><b>${m}×</b>${k} number${k > 1 ? 's' : ''}</span>`).join('')}</div>
-    <p id="bet-result" class="${r ? '' : 'muted'}">${betText(bet, n)}</p>${can ? warning(s, bet) : '<p class="warn">You need at least $100 in cash or on the card.</p>'}
+    <p id="bet-result" class="${r ? '' : 'muted'}">${betText(bet, n)}</p>${can ? warning(s, bet) : `<p class="warn">You need at least ${usd(BET_MIN)} in cash. The casino takes cash only.</p>`}
     <div class="actions">${btn('leaveCasino', 'Skip')}${btn('bet', `Bet ${usd(bet)}`, { cls: 'primary', disabled: !n || !can })}</div>`);
 }
 export function betText(bet, n) {
@@ -227,11 +230,11 @@ export const settingsDialog = (speed) => sheet('Animation speed', `<div class="s
 export const newDialog = () => sheet('Start a new game?', `<p>Your current game will be lost.</p><div class="actions">${btn('close', 'Keep playing')}${btn('newGame', 'New game', { cls: 'primary' })}</div>`, 'narrow');
 
 export const rulesDialog = () => sheet('How to play', `<div class="rules">
-  <p>You start with a ${usd(LOAN)} loan. Travel around the board ${CIRCLES} times and repay it on the way. If you still have money after circle ${CIRCLES}, you win.</p>
+  <p>You start with a ${usd(LOAN)} loan. Travel around the board ${CIRCLES} times and repay it on the way. If you still have money after circle ${CIRCLES}, you win. Repay the whole loan earlier, and you win at once.</p>
   <h3>Loan</h3><p>Every time you pass Start, one circle is completed and a payment is due. The interest is 15% per year, and one circle is one month. On a bank space you can repay any part early, and later payments get smaller.</p>
-  <h3>Property</h3><p>On an unowned space you can buy it, or pay the basic rent. On your own space the bank pays you the rent. A whole colour group doubles the rent and lets you build: one house or hotel per turn, spread evenly.</p>
-  <h3>Paying</h3><p>Drag banknotes from your wallet to the tray, or tap them. The bank gives you change. With a card, you can pay by card or mix both.</p>
-  <h3>Casino</h3><p>Bet ${usd(BET_MIN)} to ${usd(BET_MAX)} on one or more dice numbers. The casino keeps 10% of every payout. “Go to casino” counts as a circle without a loan payment, but the interest is added to the loan.</p>
+  <h3>Property</h3><p>On an unowned space you can buy it, or pay the basic rent. On your own space the bank pays you the rent. A whole colour group doubles the rent and lets you build: one house or hotel per turn, paid by card only. Streets of one colour can differ by at most one house: build on the one with the fewest and sell from the one with the most.</p>
+  <h3>Paying</h3><p>Drag banknotes from your wallet to the tray, or tap them. The bank gives you change. With a card, you can pay by card or mix both. Money you receive under ${usd(INCOME_CASH_BELOW)} comes in cash, over ${usd(INCOME_CARD_ABOVE)} on the card once you have one; in between you choose.</p>
+  <h3>Casino</h3><p>Bet ${usd(BET_MIN)} to ${usd(BET_MAX)} on one or more dice numbers. The casino takes and pays cash only, and keeps 10% of every payout. “Go to casino” counts as a circle without a loan payment, but the interest is added to the loan.</p>
   <h3>Bank</h3><p>Open an account to get a card, then a deposit. It earns 1% every circle you pay for. Money goes onto the deposit only in a bank, never straight from an income.</p>
   <h3>Not enough money?</h3><p>Sell buildings for half of what they cost, or mortgage property for half its price. A mortgaged property earns nothing. Buy it back within ${MORTGAGE_MOVES} moves for 10% more, or the bank takes it. With a deposit, you can also go to the nearest bank and take money from it: your boat moves there. You lose only if all of that is not enough.</p>
   </div><p class="muted">Version ${GAME_VERSION}</p><div class="actions">${btn('close', 'Close', { cls: 'primary' })}</div>`);

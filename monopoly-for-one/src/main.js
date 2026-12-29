@@ -96,7 +96,7 @@ function drawCenter() {
     <div class="dice ${ui.rolling ? 'rolling' : ''}">${dieFace(dice[0])}${dieFace(dice[1])}</div>
     <button class="btn primary big" data-act="roll" data-k="roll" ${canRoll ? '' : 'disabled'}>Roll dice</button>
     <button class="here" data-act="space" data-pos="${s.pos}" data-k="here"><span class="here-c" style="--c:${here.group ? GROUPS[here.group].color : '#14282d'}">${here.type === 'street' ? '' : iconOf(here)}</span><span>You are on<b>${here.name}</b></span></button>
-    <p class="hint">${due?.length ? `<strong>${due.map(([p, x]) => `${BOARD[p].name}: ${x.m} move${x.m > 1 ? 's' : ''} left to buy it back`).join('. ')}.</strong>` : site ? 'You can build one house or hotel before you roll. Open Your property.' : ''}</p>`);
+    <p class="hint">${due?.length ? `<strong>${due.map(([p, x]) => `${BOARD[p].name}: ${x.m} move${x.m > 1 ? 's' : ''} left to buy it back`).join('. ')}.</strong>` : site ? `You can build one house or hotel before you roll${s.card === null ? ', paid by card: open one in a bank' : ''}. Open Your property.` : ''}</p>`);
 }
 
 const top = () => E.top(s);
@@ -190,7 +190,7 @@ async function rollDice() {
 async function payNow() {
   const p = top();
   const card = D.cardPart(s, p, ui);
-  const notes = ui.method === 'card' && s.card !== null && !p.cashOnly ? {} : { ...ui.tray };
+  const notes = p.cardOnly || (ui.method === 'card' && s.card !== null && !p.cashOnly) ? {} : { ...ui.tray };
   const trayRect = rect('.tray');
   const change = E.pay(s, { notes, card });
   if (!p.cashOnly && s.card !== null) prefs.method = ui.method;

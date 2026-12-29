@@ -101,11 +101,15 @@ test('early repayment lowers later payments, and stops them at 0', () => {
   payCash(s);
   assert.equal(s.loan, 0);
   assert.equal(E.nextPayment(s).payment, 0);
-  E.leaveBank(s);
-  at(s, 38);
-  s.phase = 'ready';
-  E.roll(s, diceRng(1, 1));
-  assert.deepEqual([s.circles, s.phase], [1, 'ready']);
+  assert.deepEqual([s.phase, s.result.won, s.stack.length], ['over', true, 0]); // repaid everything: an instant win
+});
+
+test('repaying early from the card wins at once', () => {
+  const s = at(game({ card: 60000, circles: 3 }), 0);
+  s.stack.push({ type: 'bank' });
+  E.transfer(s, 'card', 'loan', 50000);
+  assert.deepEqual([s.phase, s.result.won, s.card], ['over', true, 10000]);
+  assert.match(s.result.reason, /after 3 of 36 circles/);
 });
 
 test('buying, refusing and not affording', () => {
@@ -163,18 +167,26 @@ test('landing on my own property pays me', () => {
   own(s, 3);
   E.roll(s, diceRng(1, 2));
   assert.equal(E.top(s).amount, 40);
-  E.takeIncome(s, 'card');
-  assert.deepEqual([s.card, s.incomeTo, s.phase], [40, 'card', 'ready']);
+  assert.throws(() => E.takeIncome(s, 'card')); // under $2,000: cash only
+  E.takeIncome(s, 'cash');
+  assert.deepEqual([s.card, E.cash(s), s.incomeTo, s.phase], [0, 50040, 'cash', 'ready']);
 });
 
-test('building: full group, evenly, one per turn, up to a hotel', () => {
+test('building: full group, evenly, one per turn, up to a hotel, by card only', () => {
   const s = game();
   own(s, 1);
   assert.equal(E.canBuild(s, 1), false);
   own(s, 3);
+  assert.throws(() => E.build(s, 1), /only by card/); // no card yet
+  s.card = 400;
+  assert.throws(() => E.build(s, 1), /not enough money on the card/);
+  s.card = 600;
   E.build(s, 1);
   assert.equal(E.top(s).amount, 500);
-  payCash(s);
+  assert.throws(() => payCash(s)); // no cash for buildings
+  assert.throws(() => E.pay(s, { notes: { 100: 1 }, card: 400 }));
+  E.pay(s, { card: 500 });
+  assert.equal(s.card, 100);
   assert.equal(s.props[1].b, 1);
   assert.equal(E.canBuild(s, 3), false); // one per turn
   s.built = false;
@@ -190,7 +202,7 @@ test('building: full group, evenly, one per turn, up to a hotel', () => {
 });
 
 test('a cancelled building does not use up the turn', () => {
-  const s = game();
+  const s = game({ card: 1000 });
   own(s, 1, 3);
   E.build(s, 1);
   E.cancelPay(s);
@@ -306,8 +318,40 @@ test('income never goes onto the deposit', () => {
   own(s, 3);
   E.roll(s, diceRng(1, 2));
   assert.throws(() => E.takeIncome(s, 'deposit'));
-  E.takeIncome(s, 'card');
+  E.takeIncome(s, 'cash');
   assert.equal(s.deposit, 0);
+});
+
+test('incomes: under $2,000 cash only, over $5,000 card only, in between either', () => {
+  const s = game({ card: 0 });
+  assert.deepEqual([1999, 2000, 5000, 5001].map((x) => E.incomePlaces(s, x)), [['cash'], ['cash', 'card'], ['cash', 'card'], ['card']]);
+  assert.deepEqual(E.incomePlaces(game(), 9000), ['cash']); // no card yet
+  const t = at(game({ card: 0 }), 30);
+  own(t, 37, 39);
+  t.props[39].b = 5; // hotel on Lighthouse Quay: $20,000 rent
+  E.roll(t, diceRng(4, 5));
+  assert.throws(() => E.takeIncome(t, 'cash'));
+  E.takeIncome(t, 'card');
+  assert.equal(t.card, 20000);
+});
+
+test('houses on one colour never differ by more than one', () => {
+  const s = game({ card: 1e7 });
+  own(s, ...members('pink'));
+  const [a, b, c] = members('pink');
+  const build = (p) => { s.built = false; E.build(s, p); E.pay(s, { card: E.top(s).amount }); };
+  build(a);
+  assert.equal(E.canBuild(s, a), false); // a has 1, b and c have 0
+  build(b); build(c); build(a);
+  assert.equal(E.canSellBuilding(s, b), false); // only from the one with the most
+  assert.equal(E.canSellBuilding(s, a), true);
+  for (let i = 0; i < 2000; i++) {
+    const p = members('pink')[i % 3 ? (i * 7) % 3 : 0];
+    s.built = false;
+    try { if (i % 5 < 3) build(p); else { E.sellBuilding(s, p); E.takeIncome(s, 'cash'); } } catch { s.stack = []; }
+    const l = members('pink').map((x) => s.props[x].b);
+    assert.ok(Math.max(...l) - Math.min(...l) <= 1);
+  }
 });
 
 test('casino: all six rows, winning and losing', () => {
@@ -320,11 +364,13 @@ test('casino: all six rows, winning and losing', () => {
     assert.throws(() => E.placeBet(s, [], 100));
     assert.throws(() => E.placeBet(s, [1], 90));
     assert.throws(() => E.placeBet(s, [1], 1010));
+    s.card = 5000;
     E.placeBet(s, [2, 1], 100);
+    assert.throws(() => E.pay(s, { card: 100 })); // cash only
     payCash(s, diceRng(rolled));
     assert.equal(E.top(s).type, 'casinoResult');
     E.closeResult(s);
-    if (cash > 50000) E.takeIncome(s, 'cash');
+    if (cash > 50000) { assert.deepEqual(E.incomePlaces(s, E.top(s).amount, E.top(s).cashOnly), ['cash']); assert.throws(() => E.takeIncome(s, 'card')); E.takeIncome(s, 'cash'); }
     assert.deepEqual([E.cash(s), s.phase], [cash, 'ready']); // one round only
   }
 });

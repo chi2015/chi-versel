@@ -5,7 +5,7 @@
 // When the stack is empty, the next step of state.todo runs (start, land, end, endTurn).
 import {
   LOAN, CIRCLES, YEARLY_INTEREST, DEPOSIT_RATE, MORTGAGE_SHARE, MORTGAGE_FEE, MORTGAGE_MOVES, BUILDING_SALE_SHARE,
-  BET_MIN, BET_MAX, BET_STEP, CASINO_FEE, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, HOTEL, START_NOTES,
+  INCOME_CASH_BELOW, INCOME_CARD_ABOVE, BET_MIN, BET_MAX, BET_STEP, CASINO_FEE, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, HOTEL, START_NOTES,
 } from './constants.js';
 import { BOARD, CASINO_POS, members } from './board.js';
 import { sum, has, toNotes, add, remove, usd } from './money.js';
@@ -126,7 +126,8 @@ export function raisable(s) {
 
 export function build(s, pos) {
   need(canBuild(s, pos), 'You cannot build here now');
-  askPay(s, 'build', BOARD[pos].build, { pos });
+  need(s.card !== null, CARD_ONLY);
+  askPay(s, 'build', BOARD[pos].build, { pos }, 'card');
 }
 
 export function sellBuilding(s, pos) {
@@ -150,11 +151,14 @@ export function buyBack(s, pos) {
 
 // ---- Paying and receiving ----
 
-// Something the player chose to pay for: it can be cancelled
-function askPay(s, kind, amount, data = {}, cashOnly = false) {
+export const CARD_ONLY = 'You can pay for houses and hotels only by card. Open one when you are in a bank.';
+
+// Something the player chose to pay for: it can be cancelled. only: 'cash' or 'card' limits how it is paid.
+function askPay(s, kind, amount, data = {}, only = null) {
   need(amount > 0, 'Choose an amount');
-  need((cashOnly ? cash(s) : spendable(s)) >= amount, 'You don’t have enough money for this');
-  s.stack.push({ type: 'pay', must: false, kind, amount, data, cashOnly });
+  if (only === 'card') need((s.card ?? 0) >= amount, 'There is not enough money on the card');
+  else need((only === 'cash' ? cash(s) : spendable(s)) >= amount, only === 'cash' ? 'You don’t have enough cash for this' : 'You don’t have enough money for this');
+  s.stack.push({ type: 'pay', must: false, kind, amount, data, cashOnly: only === 'cash', cardOnly: only === 'card' });
 }
 
 // Something the player has to pay. Returns false if the game is lost.
@@ -167,16 +171,23 @@ function charge(s, kind, amount, label, data = {}) {
   return true;
 }
 
-function askIncome(s, amount, reason) {
+function askIncome(s, amount, reason, cashOnly = false) {
   if (amount <= 0) return;
-  s.stack.push({ type: 'income', amount, reason });
+  s.stack.push({ type: 'income', amount, reason, cashOnly });
+}
+
+// Where an income may go. Small ones in cash only, big ones on the card only; the deposit only in a bank.
+// cashOnly: casino winnings
+export function incomePlaces(s, amount, cashOnly = false) {
+  if (cashOnly || s.card === null || amount < INCOME_CASH_BELOW) return ['cash'];
+  if (amount > INCOME_CARD_ABOVE) return ['card'];
+  return ['cash', 'card'];
 }
 
 export function takeIncome(s, to) {
   const p = top(s);
   need(p?.type === 'income', 'There is nothing to receive');
-  // the deposit can only be topped up in a bank
-  need(to === 'cash' || (to === 'card' && s.card !== null), 'Choose where the money goes');
+  need(incomePlaces(s, p.amount, p.cashOnly).includes(to), p.cashOnly ? 'The casino pays in cash only' : to === 'cash' ? `Over ${usd(INCOME_CARD_ABOVE)} goes on the card only` : to === 'card' && s.card !== null ? `Under ${usd(INCOME_CASH_BELOW)} is paid in cash only` : 'Choose where the money goes');
   if (to === 'cash') add(s.cash, toNotes(p.amount));
   else s[to] += p.amount;
   s.incomeTo = to;
@@ -192,6 +203,7 @@ export function pay(s, { notes = {}, card = 0 }, rng = Math.random) {
   need(has(s.cash, notes), 'You don’t have these notes');
   need(Number.isInteger(card) && card >= 0 && card <= p.amount && card <= (s.card ?? 0), 'There is not enough money on the card');
   need(!card || !p.cashOnly, 'This must be paid in cash');
+  need(!sum(notes) || !p.cardOnly, 'Houses and hotels are paid by card only');
   const change = sum(notes) + card - p.amount;
   need(change >= 0, 'This is not enough');
   const back = toNotes(change);
@@ -237,6 +249,7 @@ function settle(s, { kind, amount, data }, rng) {
       s.stats.loanPaid += amount;
       s.stats.interestPaid += data.interest;
       log(s, `Loan payment ${usd(amount)}. You still owe ${usd(s.loan)}.`);
+      paidOff(s);
       break;
     case 'rent':
       s.stats.rentPaid += amount;
@@ -288,6 +301,14 @@ function repaid(s, amount) {
   s.loan -= amount;
   s.stats.loanPaid += amount;
   log(s, s.loan ? `Repaid ${usd(amount)} early. You still owe ${usd(s.loan)}.` : 'The loan is fully repaid!');
+  paidOff(s);
+}
+
+// Owing the bank nothing ends the game at once: a win, as long as some money is left
+function paidOff(s) {
+  if (s.loan > 0 || s.phase === 'over') return;
+  const left = money(s);
+  finish(s, left > 0, left > 0 ? `You repaid everything you owed the bank after ${s.circles} of ${CIRCLES} circles.` : 'The loan is repaid, but you have no money left.');
 }
 
 // ---- Turn ----
@@ -406,7 +427,7 @@ export function placeBet(s, numbers, bet) {
   const chosen = [...new Set(numbers)].filter((n) => n >= 1 && n <= 6).sort();
   need(chosen.length > 0, 'Choose at least one number');
   need(bet >= BET_MIN && bet <= BET_MAX && bet % BET_STEP === 0, `Bet from ${usd(BET_MIN)} to ${usd(BET_MAX)}`);
-  askPay(s, 'bet', bet, { numbers: chosen });
+  askPay(s, 'bet', bet, { numbers: chosen }, 'cash'); // the casino takes cash only
 }
 
 export function leaveCasino(s) {
@@ -419,7 +440,7 @@ export function closeResult(s) {
   const p = top(s);
   need(p?.type === 'casinoResult', 'There is no result');
   s.stack.pop();
-  if (p.win) askIncome(s, p.receive, 'Casino win');
+  if (p.win) askIncome(s, p.receive, 'Casino win', true);
   advance(s);
 }
 
@@ -452,7 +473,7 @@ export function transfer(s, from, to, amount) {
   for (const side of [from, to]) need(side === 'cash' || side === 'loan' || s[side] !== null, `You don’t have a ${side} yet`);
   if (to === 'loan') need(amount <= s.loan, `You only owe ${usd(s.loan)}`);
   if (from === 'cash') {
-    askPay(s, { card: 'toCard', deposit: 'toDeposit', loan: 'repay' }[to], amount, {}, true);
+    askPay(s, { card: 'toCard', deposit: 'toDeposit', loan: 'repay' }[to], amount, {}, 'cash');
     return;
   }
   need(s[from] >= amount, `There is not enough money on the ${from}`);

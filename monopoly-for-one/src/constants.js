@@ -1,9 +1,13 @@
-export const GAME_VERSION = '1.1.0';
+export const GAME_VERSION = '1.1.1';
 
 export const LOAN = 50000;
 export const CIRCLES = 36;
 export const YEARLY_INTEREST = 0.15; // one circle = one month
 export const DEPOSIT_RATE = 0.01; // per circle
+
+// Incomes below this come in cash only; above INCOME_CARD_ABOVE only on the card (cash while you have no card)
+export const INCOME_CASH_BELOW = 2000;
+export const INCOME_CARD_ABOVE = 5000;
 
 export const MORTGAGE_SHARE = 0.5;
 export const MORTGAGE_FEE = 0.1;
