@@ -175,7 +175,8 @@ function askIncome(s, amount, reason) {
 export function takeIncome(s, to) {
   const p = top(s);
   need(p?.type === 'income', 'There is nothing to receive');
-  need(to === 'cash' || (to === 'card' && s.card !== null) || (to === 'deposit' && s.deposit !== null), 'Choose where the money goes');
+  // the deposit can only be topped up in a bank
+  need(to === 'cash' || (to === 'card' && s.card !== null), 'Choose where the money goes');
   if (to === 'cash') add(s.cash, toNotes(p.amount));
   else s[to] += p.amount;
   s.incomeTo = to;
@@ -208,14 +209,24 @@ export function cancelPay(s) {
   s.stack.pop();
 }
 
-// Cash and card are not enough for a payment I must make: move money from the deposit to the card
+// Cash and card are not enough for a payment I must make: how much of it the deposit can cover
 export const depositHelp = (s) => (mustPay(s) && s.deposit ? Math.min(s.deposit, Math.max(0, top(s).amount - spendable(s))) : 0);
-export function useDeposit(s) {
-  const amount = depositHelp(s);
-  need(amount > 0, 'The deposit is not needed');
-  s.deposit -= amount;
-  s.card += amount;
-  log(s, `Moved ${usd(amount)} from the deposit to the card.`);
+
+// The deposit is only reachable in a bank. Nearest bank by spaces, without passing Start; a tie goes forward.
+export function nearestBank(pos) {
+  const banks = BOARD.flatMap((x, i) => (x.type === 'bank' ? [i] : []));
+  return banks.reduce((best, b) => (Math.abs(b - pos) < Math.abs(best - pos) || (Math.abs(b - pos) === Math.abs(best - pos) && b > best) ? b : best));
+}
+
+// The token walks to the nearest bank, where money can only be taken from the deposit. Then the payment goes on.
+// If the move had not landed yet (a loan payment on passing Start), it now ends in that bank.
+export function goToBank(s) {
+  need(depositHelp(s) > 0, 'The deposit is not needed');
+  const to = nearestBank(s.pos);
+  log(s, 'Went to the nearest bank to take money from the deposit.');
+  s.pos = to;
+  s.todo = s.todo.filter((t) => t !== 'land');
+  s.stack.push({ type: 'bank', rescue: true });
 }
 
 function settle(s, { kind, amount, data }, rng) {
@@ -437,6 +448,7 @@ export function transfer(s, from, to, amount) {
   atBank(s);
   whole(amount);
   need(from !== to && from !== 'loan', 'Choose two different places');
+  if (top(s).rescue) need(from === 'deposit' && (to === 'cash' || to === 'card'), 'Here you can only take money from the deposit');
   for (const side of [from, to]) need(side === 'cash' || side === 'loan' || s[side] !== null, `You don’t have a ${side} yet`);
   if (to === 'loan') need(amount <= s.loan, `You only owe ${usd(s.loan)}`);
   if (from === 'cash') {

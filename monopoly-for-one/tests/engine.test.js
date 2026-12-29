@@ -276,9 +276,38 @@ test('the deposit can rescue a payment', () => {
   const s = setCash(at(game({ card: 100, deposit: 5000 }), 0), 500);
   E.roll(s, diceRng(2, 2));
   assert.equal(E.depositHelp(s), 1400);
-  E.useDeposit(s);
+  E.goToBank(s);
+  assert.deepEqual([s.pos, E.top(s).type], [2, 'bank']); // income tax on 4: the bank on 2 is nearest
+  assert.throws(() => E.transfer(s, 'card', 'cash', 100)); // only the deposit here
+  assert.throws(() => E.transfer(s, 'deposit', 'loan', 100));
+  E.transfer(s, 'deposit', 'card', 1400);
+  E.leaveBank(s);
   E.pay(s, { notes: { 500: 1 }, card: 1500 });
-  assert.deepEqual([s.card, s.deposit, E.cash(s)], [0, 3600, 0]);
+  assert.deepEqual([s.card, s.deposit, E.cash(s), s.pos, s.phase], [0, 3600, 0, 2, 'ready']);
+});
+
+test('the deposit rescues a loan payment on Start: the move ends in the bank', () => {
+  const s = setCash(at(game({ card: 0, deposit: 5000 }), 36), 1000);
+  E.roll(s, diceRng(2, 3)); // passes Start, would land on Kettle Lane (1)
+  assert.deepEqual([E.top(s).kind, E.top(s).amount], ['loan', 1734]);
+  E.goToBank(s);
+  E.transfer(s, 'deposit', 'card', 734);
+  E.leaveBank(s);
+  E.pay(s, { notes: { ...s.cash }, card: 734 });
+  assert.deepEqual([s.pos, s.phase, s.stack.length, s.deposit, E.cash(s)], [2, 'ready', 0, 4316, 0]); // 5000 + 1% - 734; no buy question for Kettle Lane
+});
+
+test('nearest bank never passes Start; a tie goes forward', () => {
+  assert.deepEqual([0, 4, 5, 12, 20, 28, 35, 39].map(E.nearestBank), [2, 2, 7, 17, 22, 33, 36, 36]);
+});
+
+test('income never goes onto the deposit', () => {
+  const s = at(game({ card: 0, deposit: 0 }), 0);
+  own(s, 3);
+  E.roll(s, diceRng(1, 2));
+  assert.throws(() => E.takeIncome(s, 'deposit'));
+  E.takeIncome(s, 'card');
+  assert.equal(s.deposit, 0);
 });
 
 test('casino: all six rows, winning and losing', () => {

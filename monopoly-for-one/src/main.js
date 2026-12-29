@@ -119,7 +119,7 @@ function dialogHtml() {
     case 'income': return D.incomeDialog(s, p);
     case 'casino': return D.casinoDialog(s, p, ui);
     case 'casinoResult': return D.resultDialog(p, 0);
-    case 'bank': return D.bankDialog(s, ui);
+    case 'bank': return D.bankDialog(s, ui, p);
     default: return '';
   }
 }
@@ -246,7 +246,21 @@ const actions = {
   buy: () => E.buy(s),
   dontBuy: () => E.dontBuy(s),
   cancelPay: () => E.cancelPay(s),
-  useDeposit: () => E.useDeposit(s),
+  goToBank: async () => {
+    const need = E.depositHelp(s);
+    const from = s.pos;
+    E.goToBank(s);
+    ui.move = { from: 'deposit', to: 'card', amount: String(need) };
+    if (s.pos === from) return;
+    save();
+    ui.busy = true;
+    draw();
+    const step = s.pos > from ? 1 : -1;
+    if (factor()) for (let p = from + step; p !== s.pos; p += step) { putToken($('#board'), $('#token'), p); await wait(170); }
+    putToken($('#board'), $('#token'), s.pos);
+    await wait(300);
+    ui.busy = false;
+  },
   method: (d) => { ui.method = d.m; },
   grab: (d) => { ui.grab = d.n === 'all' ? 'all' : Number(d.n); },
   pay: payNow,

@@ -13,6 +13,6 @@ export const bankCard = (name) => `<div class="card" role="img" aria-label="Debi
   <svg class="card-chip" viewBox="0 0 80 40" aria-hidden="true"><rect x="1" y="4" width="44" height="33" rx="6" fill="#f3cf6b" stroke="#8a6a14"/><path d="M1 15h14v11H1M45 15H31v11h14M15 4v33M31 4v33" stroke="#8a6a14" fill="none"/>
     <path d="M56 12q6 8 0 16M62 8q10 12 0 24M68 4q14 16 0 32" stroke="#fff" stroke-width="2.600" fill="none" stroke-linecap="round"/></svg>
   <div class="card-number">0000 0000 0000 0036</div>
-  <div class="card-foot"><span>${esc(name)}</span><span>valid 12/29</span><span>SAMPLE</span></div></div>`;
+  <div class="card-foot"><span>${esc(name)}</span><span>valid 12/29</span></div></div>`;
 
 export const cardWithBalance = (s) => `${bankCard(s.name)}<p class="balance"><span>On the card</span><b>${usd(s.card)}</b></p>`;

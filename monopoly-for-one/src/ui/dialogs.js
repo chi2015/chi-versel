@@ -112,7 +112,7 @@ export function payDialog(s, p, ui) {
   const status = missing > 0 ? `<b class="missing">${usd(missing)} missing</b>` : missing < 0 ? `<b class="ok">${usd(-missing)} change</b>` : '<b class="ok">Exact</b>';
 
   const raise = short ? `<div class="raise"><h3>Raise money</h3><p>You have ${usd(E.spendable(s))} in cash and on the card. You need ${usd(p.amount)}.</p><div class="actions wrap left">
-    ${E.depositHelp(s) ? btn('useDeposit', `Take ${usd(E.depositHelp(s))} from the deposit`, { cls: 'small primary' }) : ''}</div>
+    ${E.depositHelp(s) ? btn('goToBank', `Go to the nearest bank, take from the deposit (${usd(s.deposit)})`, { cls: 'small primary' }) : ''}</div>
     ${Object.keys(s.props).map(Number).filter((x) => E.canSellBuilding(s, x) || E.canMortgage(s, x)).map((x) => `<div class="raise-row"><span class="dot" style="--c:${GROUPS[BOARD[x].group].color}"></span><span>${BOARD[x].name}</span>${propActions(s, x)}</div>`).join('')}</div>` : '';
 
   const cashArea = cashUsed ? `<div class="tray ${inTray ? 'has' : ''}" data-drop="tray">
@@ -129,8 +129,8 @@ export function payDialog(s, p, ui) {
 }
 
 export function incomeDialog(s, p) {
-  const to = { cash: 'Take the cash', card: 'Put on my card', deposit: 'Put on my deposit' };
-  const places = ['cash', ...(s.card === null ? [] : ['card']), ...(s.deposit === null ? [] : ['deposit'])];
+  const to = { cash: 'Take the cash', card: 'Put on my card' };
+  const places = ['cash', ...(s.card === null ? [] : ['card'])]; // the deposit is topped up only in a bank
   const last = places.includes(s.incomeTo) ? s.incomeTo : 'cash';
   const notes = toNotes(p.amount);
   return sheet('You receive money', `<p class="amount plus">+${usd(p.amount)}</p><p class="muted">${p.reason}</p>
@@ -163,7 +163,14 @@ export const resultDialog = (p, rolling) => sheet(rolling ? 'Rolling…' : !p.wi
   <div class="actions">${btn('closeResult', p.win ? 'Get the money' : 'Continue', { cls: 'primary', disabled: Boolean(rolling) })}</div>`, 'narrow');
 
 const PLACE = { cash: 'Cash', card: 'Card', deposit: 'Deposit', loan: 'Loan' };
-export function bankDialog(s, ui) {
+export function bankDialog(s, ui, p = {}) {
+  if (p.rescue) {
+    const pay = s.stack.findLast((x) => x.type === 'pay');
+    return sheet('Bank of Saltmarrow', `<p>You need ${usd(pay.amount)} and have ${usd(E.spendable(s))} in cash and on the card. Take money from your deposit, then go back to pay.</p>
+      <div class="bank-top"><div class="card-wrap">${cardWithBalance(s)}</div><div class="bank-side">
+      <p class="balance"><span>Cash</span><b>${usd(E.cash(s))}</b></p><p class="balance"><span>Deposit</span><b>${usd(s.deposit)}</b></p></div></div>${transferForm(s, ui, false, true)}
+      <div class="actions">${btn('leaveBank', 'Back to the payment', { cls: E.spendable(s) >= pay.amount ? 'primary' : '' })}</div>`);
+  }
   if (s.card === null) {
     return sheet('Bank of Saltmarrow', `<p>Open an account and get a debit card. Then you can pay by card, receive money on it, and open a deposit that earns 1% every circle.</p>
       <div class="card-wrap">${bankCard(s.name)}</div>${repayOnly(s, ui)}
@@ -177,10 +184,11 @@ export function bankDialog(s, ui) {
 }
 const repayOnly = (s, ui) => (s.loan ? transferForm(s, ui, true) : '');
 
-export function transferForm(s, ui, loanOnly = false) {
-  const froms = loanOnly ? ['cash'] : ['cash', 'card', ...(s.deposit === null ? [] : ['deposit'])];
-  const from = froms.includes(ui.move.from) ? ui.move.from : 'cash';
-  const tos = (loanOnly ? ['loan'] : ['cash', 'card', ...(s.deposit === null ? [] : ['deposit']), ...(s.loan ? ['loan'] : [])]).filter((x) => x !== from);
+// rescue: only out of the deposit, while a payment waits
+export function transferForm(s, ui, loanOnly = false, rescue = false) {
+  const froms = rescue ? ['deposit'] : loanOnly ? ['cash'] : ['cash', 'card', ...(s.deposit === null ? [] : ['deposit'])];
+  const from = froms.includes(ui.move.from) ? ui.move.from : froms[0];
+  const tos = (rescue ? ['card', 'cash'] : loanOnly ? ['loan'] : ['cash', 'card', ...(s.deposit === null ? [] : ['deposit']), ...(s.loan ? ['loan'] : [])]).filter((x) => x !== from);
   const to = tos.includes(ui.move.to) ? ui.move.to : tos[0];
   const have = from === 'cash' ? E.cash(s) : s[from];
   const max = to === 'loan' ? Math.min(have, s.loan) : have;
@@ -224,8 +232,8 @@ export const rulesDialog = () => sheet('How to play', `<div class="rules">
   <h3>Property</h3><p>On an unowned space you can buy it, or pay the basic rent. On your own space the bank pays you the rent. A whole colour group doubles the rent and lets you build: one house or hotel per turn, spread evenly.</p>
   <h3>Paying</h3><p>Drag banknotes from your wallet to the tray, or tap them. The bank gives you change. With a card, you can pay by card or mix both.</p>
   <h3>Casino</h3><p>Bet ${usd(BET_MIN)} to ${usd(BET_MAX)} on one or more dice numbers. The casino keeps 10% of every payout. “Go to casino” counts as a circle without a loan payment, but the interest is added to the loan.</p>
-  <h3>Bank</h3><p>Open an account to get a card, then a deposit. It earns 1% every circle you pay for.</p>
-  <h3>Not enough money?</h3><p>Sell buildings for half of what they cost, or mortgage property for half its price. A mortgaged property earns nothing. Buy it back within ${MORTGAGE_MOVES} moves for 10% more, or the bank takes it. You lose only if all of that is not enough.</p>
+  <h3>Bank</h3><p>Open an account to get a card, then a deposit. It earns 1% every circle you pay for. Money goes onto the deposit only in a bank, never straight from an income.</p>
+  <h3>Not enough money?</h3><p>Sell buildings for half of what they cost, or mortgage property for half its price. A mortgaged property earns nothing. Buy it back within ${MORTGAGE_MOVES} moves for 10% more, or the bank takes it. With a deposit, you can also go to the nearest bank and take money from it: your boat moves there. You lose only if all of that is not enough.</p>
   </div><p class="muted">Version ${GAME_VERSION}</p><div class="actions">${btn('close', 'Close', { cls: 'primary' })}</div>`);
 
 export const groupsOwned = (s) => Object.keys(GROUPS).filter((g) => E.ownedIn(s, g).length).map((g) => ({ g, have: E.ownedIn(s, g), all: members(g).length }));
