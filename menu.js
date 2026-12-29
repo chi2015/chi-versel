@@ -1,5 +1,11 @@
 module.exports = [
 	{
+		title: 'Monopoly For One',
+		url: '/monopoly-for-one',
+		className: 'monopoly-for-one'
+	},
+
+	{
 		title: 'Superfrog',
 		url: '/superfrog',
 		className: 'superfrog'

@@ -30,6 +30,24 @@ ul.projects-menu li a:hover, ul.projects-menu li a:visited {
 	text-decoration:none;
 }
 
+/* Monopoly For One: dark table, sun-yellow lettering, coral edge */
+.monopoly-for-one
+{
+	background-color: #12343b;
+	box-shadow: inset 0 -8px 0 #ff6b4a;
+	color: #ffd23f;
+	font-family: Georgia, "Times New Roman", serif;
+	font-style: italic;
+	font-size: 36px;
+	font-weight: bold;
+}
+
+.monopoly-for-one:hover
+{
+	background-color: #1b464f;
+	color: #ffe27a;
+}
+
 /* Superfrog: sky gradient, grass strip, white HUD text with black stroke */
 .superfrog
 {

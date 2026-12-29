@@ -1,0 +1,345 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as E from '../src/engine.js';
+import { BOARD, members } from '../src/board.js';
+import { sum, toNotes, usd } from '../src/money.js';
+import { START_NOTES, CIRCLES } from '../src/constants.js';
+import { playGame, rngFrom, diceRng, payCash } from './bot.js';
+
+const game = (over = {}) => Object.assign(E.createGame('T'), over);
+const own = (s, ...positions) => positions.forEach((p) => { s.props[p] = { b: 0, m: 0 }; });
+const at = (s, pos) => { s.pos = pos; return s; };
+const setCash = (s, amount) => { s.cash = toNotes(amount); return s; };
+
+test('board: 40 spaces, prices follow the rule', () => {
+  assert.equal(BOARD.length, 40);
+  assert.deepEqual(BOARD.flatMap((x, i) => (x.type === 'bank' ? [i] : [])), [2, 7, 17, 22, 33, 36]);
+  assert.deepEqual(BOARD.filter((x) => x.type === 'street').map((x) => x.price),
+    [400, 600, 800, 800, 1000, 1200, 1200, 1400, 1600, 1600, 1800, 2000, 2000, 2200, 2400, 2400, 2600, 2800, 2800, 3000, 3300, 3800]);
+  assert.equal(new Set(BOARD.filter((x) => x.price).map((x) => x.name)).size, 28);
+});
+
+test('the starting notes are exactly the loan', () => assert.equal(sum(START_NOTES), 50000));
+
+test('loan: first payment, and 36 circles end at exactly 0', () => {
+  assert.deepEqual(E.instalment(50000, 0), { interest: 625, payment: 1734, principal: 1109, after: 48891 });
+  const rows = E.schedule(game());
+  assert.equal(rows.length, 36);
+  assert.equal(rows.at(-1).after, 0);
+  assert.ok(rows.every((r) => Math.abs(r.payment - 1734) <= 5));
+});
+
+test('passing START: circle, deposit interest, then the payment; no money for START', () => {
+  const s = at(game({ card: 0, deposit: 1050 }), 38);
+  E.roll(s, diceRng(2, 4)); // to 4, income tax
+  assert.equal(s.circles, 1);
+  assert.equal(s.deposit, 1061); // 1% of 1050 = 10.5 -> 11
+  assert.equal(E.top(s).kind, 'loan');
+  assert.equal(E.top(s).amount, 1734);
+  assert.equal(E.nextPayment(s).payment, 1734); // the one that is waiting, not the one after it
+  assert.throws(() => E.cancelPay(s));
+  const before = E.cash(s);
+  payCash(s);
+  assert.equal(E.cash(s), before - 1734);
+  assert.equal(s.loan, 48891);
+  assert.equal(E.top(s).kind, 'tax');
+  payCash(s);
+  assert.equal(s.phase, 'ready');
+});
+
+test('landing exactly on START counts once', () => {
+  const s = at(game(), 36);
+  E.roll(s, diceRng(1, 3));
+  payCash(s);
+  assert.deepEqual([s.pos, s.circles, s.phase], [0, 1, 'ready']);
+});
+
+test('go to casino: the circle counts, no payment, no deposit interest, the next payment rises', () => {
+  const s = at(game({ card: 0, deposit: 1000 }), 25);
+  const normal = E.instalment(48891, 1).payment;
+  E.roll(s, diceRng(2, 3));
+  assert.deepEqual([s.pos, s.circles, s.loan, s.deposit, E.top(s).type], [10, 1, 50625, 1000, 'casino']);
+  assert.equal(E.cash(s), 50000);
+  assert.ok(E.nextPayment(s).payment > normal);
+  E.leaveCasino(s);
+  assert.equal(s.phase, 'ready');
+});
+
+test('circle 36: normal and as a casino circle', () => {
+  let s = at(game({ circles: 35, loan: 1000 }), 38);
+  E.roll(s, diceRng(2, 4));
+  assert.equal(E.top(s).amount, 1013);
+  payCash(s);
+  assert.equal(s.phase, 'over'); // the tax space is not resolved
+  assert.ok(s.result.won);
+  assert.equal(s.loan, 0);
+
+  s = at(game({ circles: 35, loan: 1000 }), 25);
+  E.roll(s, diceRng(2, 3));
+  assert.equal(E.top(s).amount, 1013);
+  payCash(s);
+  assert.ok(s.result.won);
+});
+
+test('ending with exactly $0 is not a win', () => {
+  const s = setCash(at(game({ circles: 35, loan: 1000 }), 38), 1013);
+  E.roll(s, diceRng(2, 4));
+  payCash(s);
+  assert.equal(s.phase, 'over');
+  assert.equal(s.result.won, false);
+});
+
+test('early repayment lowers later payments, and stops them at 0', () => {
+  const s = at(game({ card: 60000 }), 0);
+  s.stack.push({ type: 'bank' });
+  const before = E.nextPayment(s).payment;
+  E.transfer(s, 'card', 'loan', 20000);
+  assert.equal(s.loan, 30000);
+  assert.ok(E.nextPayment(s).payment < before);
+  assert.throws(() => E.transfer(s, 'card', 'loan', 30001));
+  E.transfer(s, 'cash', 'loan', 30000);
+  payCash(s);
+  assert.equal(s.loan, 0);
+  assert.equal(E.nextPayment(s).payment, 0);
+  E.leaveBank(s);
+  at(s, 38);
+  s.phase = 'ready';
+  E.roll(s, diceRng(1, 1));
+  assert.deepEqual([s.circles, s.phase], [1, 'ready']);
+});
+
+test('buying, refusing and not affording', () => {
+  let s = at(game(), 0);
+  E.roll(s, diceRng(1, 2));
+  E.buy(s);
+  E.cancelPay(s);
+  assert.equal(E.top(s).type, 'buy');
+  E.buy(s);
+  payCash(s);
+  assert.ok(E.owns(s, 3));
+  assert.equal(E.cash(s), 49400);
+
+  s = at(game(), 0);
+  E.roll(s, diceRng(1, 2));
+  E.dontBuy(s);
+  payCash(s);
+  assert.equal(E.owns(s, 3), false);
+  assert.equal(E.cash(s), 49960);
+
+  s = setCash(at(game(), 0), 599);
+  E.roll(s, diceRng(1, 2));
+  assert.throws(() => E.buy(s));
+  E.dontBuy(s);
+  assert.equal(E.top(s).amount, 40);
+});
+
+test('basic rent on unowned stations and utilities', () => {
+  assert.equal(E.basicRent(5, 7), 250);
+  assert.equal(E.basicRent(12, 7), 280);
+});
+
+test('rent the bank pays me', () => {
+  const s = game();
+  own(s, 1);
+  assert.equal(E.ownRent(s, 1, 7), 20);
+  own(s, 3);
+  assert.equal(E.ownRent(s, 1, 7), 40); // full group: doubled
+  s.props[1].b = 1;
+  assert.equal(E.ownRent(s, 1, 7), 100);
+  s.props[1].b = 5;
+  assert.equal(E.ownRent(s, 1, 7), 2500);
+  for (const [i, rent] of [250, 500, 1000, 2000].entries()) {
+    own(s, members('station')[i]);
+    assert.equal(E.ownRent(s, 5, 7), rent);
+  }
+  own(s, 12);
+  assert.equal(E.ownRent(s, 12, 7), 280);
+  own(s, 28);
+  assert.equal(E.ownRent(s, 12, 7), 700);
+});
+
+test('landing on my own property pays me', () => {
+  const s = at(game({ card: 0 }), 0);
+  own(s, 3);
+  E.roll(s, diceRng(1, 2));
+  assert.equal(E.top(s).amount, 40);
+  E.takeIncome(s, 'card');
+  assert.deepEqual([s.card, s.incomeTo, s.phase], [40, 'card', 'ready']);
+});
+
+test('building: full group, evenly, one per turn, up to a hotel', () => {
+  const s = game();
+  own(s, 1);
+  assert.equal(E.canBuild(s, 1), false);
+  own(s, 3);
+  E.build(s, 1);
+  assert.equal(E.top(s).amount, 500);
+  payCash(s);
+  assert.equal(s.props[1].b, 1);
+  assert.equal(E.canBuild(s, 3), false); // one per turn
+  s.built = false;
+  assert.equal(E.canBuild(s, 1), false); // evenly
+  assert.equal(E.canBuild(s, 3), true);
+  Object.assign(s.props[1], { b: 5 });
+  Object.assign(s.props[3], { b: 4 });
+  assert.equal(E.canBuild(s, 3), true);
+  s.props[3].b = 5;
+  assert.equal(E.canBuild(s, 3), false);
+  own(s, 5, 12);
+  assert.equal(E.canBuild(s, 5), false);
+});
+
+test('a cancelled building does not use up the turn', () => {
+  const s = game();
+  own(s, 1, 3);
+  E.build(s, 1);
+  E.cancelPay(s);
+  assert.equal(E.canBuild(s, 3), true);
+});
+
+test('selling buildings: half price, evenly, a hotel goes back to 4 houses', () => {
+  const s = game();
+  own(s, 1, 3);
+  s.props[1].b = 5;
+  s.props[3].b = 4;
+  assert.equal(E.canSellBuilding(s, 3), false);
+  E.sellBuilding(s, 1);
+  assert.equal(E.top(s).amount, 250);
+  E.takeIncome(s, 'cash');
+  assert.equal(s.props[1].b, 4);
+  assert.equal(E.cash(s), 50250);
+});
+
+test('mortgage: value, no rent either way, still counts, blocks building', () => {
+  const s = at(game(), 0);
+  own(s, 16, 18, 19);
+  E.mortgage(s, 16);
+  assert.equal(E.top(s).amount, 800);
+  E.takeIncome(s, 'cash');
+  assert.equal(E.buyBackPrice(16), 880);
+  assert.equal(E.ownRent(s, 16, 7), 0);
+  assert.equal(E.ownRent(s, 18, 7), 280);
+  assert.equal(E.canBuild(s, 18), false);
+  const before = E.cash(s);
+  at(s, 10);
+  E.roll(s, diceRng(3, 3));
+  assert.deepEqual([s.pos, s.phase, E.cash(s)], [16, 'ready', before]);
+  E.buyBack(s, 16);
+  payCash(s);
+  assert.equal(E.cash(s), before - 880);
+  assert.equal(E.ownRent(s, 16, 7), 280);
+});
+
+test('buildings must be sold before mortgaging', () => {
+  const s = game();
+  own(s, 1, 3);
+  s.props[1].b = 1;
+  assert.equal(E.canMortgage(s, 3), false);
+  E.sellBuilding(s, 1);
+  E.takeIncome(s, 'cash');
+  assert.equal(E.canMortgage(s, 3), true);
+});
+
+test('a mortgage runs out after exactly 15 moves', () => {
+  const s = game({ loan: 0 });
+  own(s, 39);
+  E.mortgage(s, 39);
+  E.takeIncome(s, 'cash');
+  for (let i = 1; i <= 15; i++) {
+    assert.equal(E.canBuyBack(s, 39), true, `before move ${i}`);
+    at(s, 17);
+    E.roll(s, diceRng(1, 2)); // always free parking
+  }
+  assert.equal(E.owns(s, 39), false);
+});
+
+test('raising money: I lose only when selling and mortgaging everything is not enough', () => {
+  const start = (cash) => {
+    const s = setCash(at(game(), 0), cash);
+    own(s, 39); // mortgage value 1,900
+    E.roll(s, diceRng(2, 2)); // income tax 2,000
+    return s;
+  };
+  assert.equal(start(99).phase, 'over');
+  const s = start(100);
+  assert.equal(E.top(s).kind, 'tax');
+  assert.throws(() => E.pay(s, { notes: { 100: 1 } }));
+  E.mortgage(s, 39);
+  E.takeIncome(s, 'cash');
+  payCash(s);
+  assert.equal(s.phase, 'ready');
+  assert.equal(s.props[39].m, 15); // that move did not count
+  assert.equal(E.cash(s), 0);
+});
+
+test('the deposit can rescue a payment', () => {
+  const s = setCash(at(game({ card: 100, deposit: 5000 }), 0), 500);
+  E.roll(s, diceRng(2, 2));
+  assert.equal(E.depositHelp(s), 1400);
+  E.useDeposit(s);
+  E.pay(s, { notes: { 500: 1 }, card: 1500 });
+  assert.deepEqual([s.card, s.deposit, E.cash(s)], [0, 3600, 0]);
+});
+
+test('casino: all six rows, winning and losing', () => {
+  const want = { 1: [500, 50, 450], 2: [300, 30, 270], 3: [200, 20, 180], 4: [150, 15, 135], 5: [125, 13, 112], 6: [100, 10, 90] };
+  for (const [n, row] of Object.entries(want)) assert.deepEqual(Object.values(E.casinoPays(100, Number(n))), row);
+  assert.equal(E.casinoPays(110, 1).fee, 55);
+  for (const [rolled, cash] of [[2, 50170], [5, 49900]]) {
+    const s = at(game(), 7);
+    E.roll(s, diceRng(1, 2));
+    assert.throws(() => E.placeBet(s, [], 100));
+    assert.throws(() => E.placeBet(s, [1], 90));
+    assert.throws(() => E.placeBet(s, [1], 1010));
+    E.placeBet(s, [2, 1], 100);
+    payCash(s, diceRng(rolled));
+    assert.equal(E.top(s).type, 'casinoResult');
+    E.closeResult(s);
+    if (cash > 50000) E.takeIncome(s, 'cash');
+    assert.deepEqual([E.cash(s), s.phase], [cash, 'ready']); // one round only
+  }
+});
+
+test('paying: change, card, both, and what is refused', () => {
+  const s = at(game({ card: 1000 }), 0);
+  E.roll(s, diceRng(2, 2)); // 2,000
+  assert.throws(() => E.pay(s, { notes: { 500: 3 } }));
+  assert.throws(() => E.pay(s, { notes: { 500: 99 } }));
+  assert.throws(() => E.pay(s, { notes: { 500: 3 }, card: 1001 }));
+  assert.throws(() => E.pay(s, { notes: { 500: -1 }, card: 1000 }));
+  const change = E.pay(s, { notes: { 500: 3 }, card: 730 });
+  assert.deepEqual(change, { 100: 2, 20: 1, 10: 1 });
+  assert.deepEqual([s.card, E.cash(s)], [270, 48730]);
+});
+
+test('bank: card, deposit and transfers keep every dollar', () => {
+  const s = at(game(), 0);
+  E.roll(s, diceRng(1, 1));
+  assert.throws(() => E.openDeposit(s));
+  E.openCard(s);
+  E.openDeposit(s);
+  E.transfer(s, 'cash', 'card', 3000);
+  assert.throws(() => E.pay(s, { card: 0 }));
+  payCash(s);
+  E.transfer(s, 'card', 'deposit', 1234);
+  E.transfer(s, 'deposit', 'cash', 34);
+  assert.deepEqual([s.card, s.deposit, E.cash(s), E.money(s)], [1766, 1200, 47034, 50000]);
+  assert.throws(() => E.transfer(s, 'card', 'cash', 1767));
+  assert.throws(() => E.transfer(s, 'card', 'cash', 1.5));
+  E.leaveBank(s);
+  assert.equal(s.phase, 'ready');
+});
+
+test('whole random games: money stays whole and positive, saves reload, everything ends', () => {
+  for (let i = 0; i < 150; i++) {
+    const s = playGame(rngFrom(i), {}, (x) => {
+      assert.ok(Object.values(x.cash).every((n) => Number.isInteger(n) && n >= 0));
+      assert.ok(Number.isInteger(x.loan) && x.loan >= 0);
+    });
+    assert.equal(s.phase, 'over');
+    assert.ok(s.circles <= CIRCLES);
+    assert.deepEqual(JSON.parse(JSON.stringify(s)), s);
+    if (s.result.won) assert.equal(s.loan, 0);
+  }
+  assert.equal(usd(1234567), '$1,234,567');
+});

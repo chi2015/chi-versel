@@ -52,6 +52,7 @@ These sub-apps carry a semantic version `X.Y.Z`, shown in their UI:
 | App | Version constant | Shown on |
 |---|---|---|
 | `superfrog/` | `GAME_VERSION` in [superfrog/src/constants.js](superfrog/src/constants.js) | start screen, bottom-right |
+| `monopoly-for-one/` | `GAME_VERSION` in [monopoly-for-one/src/constants.js](monopoly-for-one/src/constants.js) | start screen and rules |
 | `bbb/` | `BBB_VERSION` in [bbb/game.js](bbb/game.js) | start screen, under the PLAY button |
 | `itunes100/` | `APP_VERSION` in [itunes100/main.js](itunes100/main.js) | page footer |
 
