@@ -431,3 +431,15 @@ test('a new game starts with 5 different random properties, without buildings or
   assert.deepEqual(E.createGame('T', rngFrom(7)).props, E.createGame('T', rngFrom(7)).props);
   assert.match(E.createGame('T').log[1].text, /^The bank also gives you 5 properties: /);
 });
+
+test('every game gets its own valid card number', () => {
+  const luhn = (n) => [...n.replace(/ /g, '')].reverse().reduce((t, c, i) => { const x = Number(c) * (i % 2 ? 2 : 1); return t + (x > 9 ? x - 9 : x); }, 0) % 10 === 0;
+  const seen = new Set();
+  for (let seed = 1; seed < 500; seed++) {
+    const n = E.createGame('T', rngFrom(seed)).cardNumber;
+    assert.match(n, /^9\d{3} \d{4} \d{4} \d{4}$/);
+    assert.ok(luhn(n), n);
+    seen.add(n);
+  }
+  assert.ok(seen.size > 490);
+});

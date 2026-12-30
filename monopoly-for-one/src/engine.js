@@ -27,8 +27,17 @@ export function createGame(name = 'Player', rng = Math.random, free = START_PROP
   const given = [];
   for (let k = 0; k < free && pool.length; k++) given.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
   given.sort((a, b) => a - b).forEach((p) => { s.props[p] = { b: 0, m: 0 }; });
+  s.cardNumber = cardNumber(rng);
   if (given.length) log(s, `The bank also gives you ${given.length} properties: ${given.map((p) => BOARD[p].name).join(', ')}.`);
   return s;
+}
+
+// 16 digits that pass the Luhn check, like a real card. Starts with 9, which no real card network uses.
+export function cardNumber(rng = Math.random) {
+  const d = [9, ...Array.from({ length: 14 }, () => Math.floor(rng() * 10))];
+  const total = d.reduce((t, x, i) => t + (i % 2 ? x : x * 2 > 9 ? x * 2 - 9 : x * 2), 0);
+  d.push((10 - (total % 10)) % 10);
+  return d.join('').replace(/(\d{4})(?=\d)/g, '$1 ');
 }
 
 export const top = (s) => s.stack.at(-1);

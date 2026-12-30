@@ -176,7 +176,7 @@ export function bankDialog(s, ui, p = {}) {
   }
   if (s.card === null) {
     return sheet('Bank of Saltmarrow', `<p>Open an account and get a debit card. Then you can pay by card, receive money on it, and open a deposit that earns 1% every circle.</p>
-      <div class="card-wrap">${bankCard(s.name)}</div>${repayOnly(s, ui)}
+      <div class="card-wrap">${bankCard(s.name, s.cardNumber)}</div>${repayOnly(s, ui)}
       <div class="actions">${btn('leaveBank', 'Leave')}${btn('openCard', 'Open an account, free', { cls: 'primary' })}</div>`);
   }
   return sheet('Bank of Saltmarrow', `<div class="bank-top"><div class="card-wrap">${cardWithBalance(s)}</div><div class="bank-side">
