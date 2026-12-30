@@ -45,7 +45,7 @@ function raiseMoney(s) {
 }
 
 export function playGame(rng, { groups = null, reserve = 3000 } = {}, onStep = () => {}) {
-  const s = E.createGame('Bot');
+  const s = E.createGame('Bot', rng);
   while (s.phase !== 'over') {
     const p = E.top(s);
     if (!p) {

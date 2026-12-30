@@ -1,7 +1,7 @@
 // HTML of everything the player can be asked. No state changes here.
 import * as E from '../engine.js';
 import { BOARD, GROUPS, members } from '../board.js';
-import { DENOMS, CIRCLES, HOTEL, BET_MIN, BET_MAX, BET_STEP, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, INCOME_CASH_BELOW, INCOME_CARD_ABOVE, LOAN, MORTGAGE_MOVES, GAME_VERSION } from '../constants.js';
+import { DENOMS, CIRCLES, HOTEL, BET_MIN, BET_MAX, BET_STEP, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, INCOME_CASH_BELOW, INCOME_CARD_ABOVE, LOAN, MORTGAGE_MOVES, GAME_VERSION, START_PROPERTIES } from '../constants.js';
 import { usd, sum, count, toNotes } from '../money.js';
 import { pile, note } from './notes.js';
 import { bankCard, cardWithBalance } from './card.js';
@@ -230,7 +230,7 @@ export const settingsDialog = (speed) => sheet('Animation speed', `<div class="s
 export const newDialog = () => sheet('Start a new game?', `<p>Your current game will be lost.</p><div class="actions">${btn('close', 'Keep playing')}${btn('newGame', 'New game', { cls: 'primary' })}</div>`, 'narrow');
 
 export const rulesDialog = () => sheet('How to play', `<div class="rules">
-  <p>You start with a ${usd(LOAN)} loan. Travel around the board ${CIRCLES} times and repay it on the way. If you still have money after circle ${CIRCLES}, you win. Repay the whole loan earlier, and you win at once.</p>
+  <p>You start with a ${usd(LOAN)} loan and ${START_PROPERTIES} random properties. Travel around the board ${CIRCLES} times and repay it on the way. If you still have money after circle ${CIRCLES}, you win. Repay the whole loan earlier, and you win at once.</p>
   <h3>Loan</h3><p>Every time you pass Start, one circle is completed and a payment is due. The interest is 15% per year, and one circle is one month. On a bank space you can repay any part early, and later payments get smaller.</p>
   <h3>Property</h3><p>On an unowned space you can buy it, or pay the basic rent. On your own space the bank pays you the rent. A whole colour group doubles the rent and lets you build: one house or hotel per turn, paid by card only. Streets of one colour can differ by at most one house: build on the one with the fewest and sell from the one with the most.</p>
   <h3>Paying</h3><p>Drag banknotes from your wallet to the tray, or tap them. The bank gives you change. With a card, you can pay by card or mix both. Money you receive under ${usd(INCOME_CASH_BELOW)} comes in cash, over ${usd(INCOME_CARD_ABOVE)} on the card once you have one; in between you choose.</p>

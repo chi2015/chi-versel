@@ -1,6 +1,6 @@
 import * as E from './engine.js';
 import { BOARD, GROUPS } from './board.js';
-import { CIRCLES, GAME_VERSION, DENOMS } from './constants.js';
+import { CIRCLES, GAME_VERSION, DENOMS, LOAN, START_PROPERTIES } from './constants.js';
 import { usd, sum, toNotes } from './money.js';
 import { noteSprite, note, pile } from './ui/notes.js';
 import { cardWithBalance } from './ui/card.js';
@@ -47,7 +47,7 @@ function setHtml(el, html) {
 function startScreen() {
   const going = s && s.phase !== 'over';
   return `<main class="start"><div class="fan" aria-hidden="true">${[1, 5, 20, 50, 100, 500].map((d) => note(d)).join('')}</div>
-    <h1>Monopoly<br>For One</h1><p>Borrow $50,000. Buy, build and collect rent. Pay the bank back in 36 circles.</p>
+    <h1>Monopoly<br>For One</h1><p>Borrow ${usd(LOAN)} and get ${START_PROPERTIES} random properties. Buy, build and collect rent. Pay the bank back in ${CIRCLES} circles.</p>
     <form id="start-form"><label for="name">Your name, for the bank card</label><input id="name" maxlength="22" autocomplete="off" value="${esc(prefs.name)}" placeholder="Player One">
     <div class="actions">${going ? D.btn('continue', `Continue, circle ${s.circles} of ${CIRCLES}`, { cls: 'primary', k: 'continue', data: 'type="button"' }) : ''}
     <button class="btn ${going ? '' : 'primary'}" data-k="start">New game</button><button type="button" class="btn" data-act="rules">How to play</button></div></form>

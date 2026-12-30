@@ -1,6 +1,6 @@
 # Monopoly For One
 
-A board game for one player. You start with a $50,000 loan, travel around the board 36 times, and pay the loan back on the way. If you still have money after circle 36, you win.
+A board game for one player. You start with a $40,000 loan and 5 random properties, travel around the board 24 times, and pay the loan back on the way. If you still have money after circle 24, or repay the whole loan earlier, you win.
 
 Plain HTML, CSS and JavaScript modules. No build step and no dependencies. Open it through a web server, at `/monopoly-for-one/`.
 
@@ -14,6 +14,6 @@ Plain HTML, CSS and JavaScript modules. No build step and no dependencies. Open 
 | `src/ui/` | board, dialogs, banknotes, bank card, animations |
 | `tests/` | `npm test` for the rules, `npm run balance` to simulate games |
 
-To make the game easier or harder, change `LOAN` in `src/constants.js` (and `START_NOTES`, which must add up to the same amount), then run `npm run balance`.
+To make the game easier or harder, change `LOAN`, `CIRCLES` or `START_PROPERTIES` in `src/constants.js` (`START_NOTES` must add up to `LOAN`), then run `npm run balance`.
 
 The game is saved in the browser after every action. Fonts: Barlow Condensed and Shrikhand, both under the SIL Open Font License (`fonts/`).

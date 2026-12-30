@@ -1,7 +1,8 @@
-export const GAME_VERSION = '1.1.1';
+export const GAME_VERSION = '1.1.2';
 
-export const LOAN = 50000;
-export const CIRCLES = 36;
+export const LOAN = 40000;
+export const CIRCLES = 24;
+export const START_PROPERTIES = 5; // random properties you own from the start
 export const YEARLY_INTEREST = 0.15; // one circle = one month
 export const DEPOSIT_RATE = 0.01; // per circle
 
@@ -25,4 +26,4 @@ export const UTILITY_RENT = [40, 100]; // x dice total
 export const HOTEL = 5; // building level
 
 export const DENOMS = [500, 100, 50, 20, 10, 5, 2, 1];
-export const START_NOTES = { 500: 90, 100: 30, 50: 20, 20: 25, 10: 25, 5: 30, 2: 30, 1: 40 };
+export const START_NOTES = { 500: 70, 100: 30, 50: 20, 20: 25, 10: 25, 5: 30, 2: 30, 1: 40 };

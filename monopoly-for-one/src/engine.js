@@ -5,7 +5,7 @@
 // When the stack is empty, the next step of state.todo runs (start, land, end, endTurn).
 import {
   LOAN, CIRCLES, YEARLY_INTEREST, DEPOSIT_RATE, MORTGAGE_SHARE, MORTGAGE_FEE, MORTGAGE_MOVES, BUILDING_SALE_SHARE,
-  INCOME_CASH_BELOW, INCOME_CARD_ABOVE, BET_MIN, BET_MAX, BET_STEP, CASINO_FEE, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, HOTEL, START_NOTES,
+  INCOME_CASH_BELOW, INCOME_CARD_ABOVE, BET_MIN, BET_MAX, BET_STEP, CASINO_FEE, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, HOTEL, START_NOTES, START_PROPERTIES,
 } from './constants.js';
 import { BOARD, CASINO_POS, members } from './board.js';
 import { sum, has, toNotes, add, remove, usd } from './money.js';
@@ -13,8 +13,8 @@ import { sum, has, toNotes, add, remove, usd } from './money.js';
 const need = (ok, message) => { if (!ok) throw new Error(message); };
 const die = (rng) => 1 + Math.floor(rng() * 6);
 
-export function createGame(name = 'Player') {
-  return {
+export function createGame(name = 'Player', rng = Math.random, free = START_PROPERTIES) {
+  const s = {
     name, phase: 'ready', turn: 1, pos: 0, circles: 0, dice: [1, 1],
     cash: { ...START_NOTES }, card: null, deposit: null, loan: LOAN,
     props: {}, // position -> { b: buildings, m: moves left on the mortgage (0 = none), fresh }
@@ -22,6 +22,13 @@ export function createGame(name = 'Player') {
     log: [{ circle: 0, text: `The bank lends you ${usd(LOAN)}.` }],
     stats: { loanPaid: 0, interestPaid: 0, rentEarned: 0, rentPaid: 0, taxPaid: 0, casino: 0, depositEarned: 0 },
   };
+  // a few random properties to start with
+  const pool = BOARD.flatMap((x, i) => (x.price ? [i] : []));
+  const given = [];
+  for (let k = 0; k < free && pool.length; k++) given.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+  given.sort((a, b) => a - b).forEach((p) => { s.props[p] = { b: 0, m: 0 }; });
+  if (given.length) log(s, `The bank also gives you ${given.length} properties: ${given.map((p) => BOARD[p].name).join(', ')}.`);
+  return s;
 }
 
 export const top = (s) => s.stack.at(-1);
