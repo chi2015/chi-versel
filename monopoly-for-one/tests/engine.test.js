@@ -443,3 +443,12 @@ test('every game gets its own valid card number', () => {
   }
   assert.ok(seen.size > 490);
 });
+
+test('the card design is chosen when the account opens', () => {
+  const s = at(game(), 0);
+  E.roll(s, diceRng(1, 1)); // the bank on 2
+  assert.equal(s.cardDesign, null);
+  assert.throws(() => E.openCard(s, 'rainbow'));
+  E.openCard(s, 'sunset');
+  assert.deepEqual([s.card, s.cardDesign], [0, 'sunset']);
+});

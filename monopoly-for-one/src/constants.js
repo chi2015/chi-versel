@@ -1,7 +1,8 @@
-export const GAME_VERSION = '1.1.3';
+export const GAME_VERSION = '1.1.4';
 
 export const LOAN = 40000;
 export const CIRCLES = 24;
+export const CARD_DESIGNS = ['harbour', 'sunset', 'forest', 'midnight', 'gold']; // looks of the bank card, see src/ui/card.js
 export const START_PROPERTIES = 5; // random properties you own from the start
 export const YEARLY_INTEREST = 0.15; // one circle = one month
 export const DEPOSIT_RATE = 0.01; // per circle

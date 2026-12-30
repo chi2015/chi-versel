@@ -4,7 +4,7 @@ import { BOARD, GROUPS, members } from '../board.js';
 import { DENOMS, CIRCLES, HOTEL, BET_MIN, BET_MAX, BET_STEP, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, INCOME_CASH_BELOW, INCOME_CARD_ABOVE, LOAN, MORTGAGE_MOVES, GAME_VERSION, START_PROPERTIES } from '../constants.js';
 import { usd, sum, count, toNotes } from '../money.js';
 import { pile, note } from './notes.js';
-import { bankCard, cardWithBalance } from './card.js';
+import { bankCard, cardWithBalance, DESIGNS } from './card.js';
 import { dieFace } from './icons.js';
 import { buildings, iconOf } from './board.js';
 
@@ -176,8 +176,10 @@ export function bankDialog(s, ui, p = {}) {
   }
   if (s.card === null) {
     return sheet('Bank of Saltmarrow', `<p>Open an account and get a debit card. Then you can pay by card, receive money on it, and open a deposit that earns 1% every circle.</p>
-      <div class="card-wrap">${bankCard(s.name, s.cardNumber)}</div>${repayOnly(s, ui)}
-      <div class="actions">${btn('leaveBank', 'Leave')}${btn('openCard', 'Open an account, free', { cls: 'primary' })}</div>`);
+      <div class="bank-top"><div class="card-wrap">${bankCard(s.name, undefined, ui.cardDesign)}</div><div class="bank-side"><h3>Choose your card</h3>
+      <div class="designs" role="group" aria-label="Card design">${Object.entries(DESIGNS).map(([id, d]) => `<button class="design" data-act="design" data-v="${id}" data-k="design${id}" aria-pressed="${ui.cardDesign === id}" style="--bg:${d.bg};--mid:${d.mid};--low:${d.low}"><i aria-hidden="true"></i>${d.name}</button>`).join('')}</div>
+      <p class="muted">Your card number is given when the account opens.</p></div></div>${repayOnly(s, ui)}
+      <div class="actions">${btn('leaveBank', 'Leave')}${btn('openCard', 'Open an account, free', { cls: 'primary', data: `data-v="${ui.cardDesign}"` })}</div>`);
   }
   return sheet('Bank of Saltmarrow', `<div class="bank-top"><div class="card-wrap">${cardWithBalance(s)}</div><div class="bank-side">
       <p class="balance"><span>Cash</span><b>${usd(E.cash(s))}</b></p>

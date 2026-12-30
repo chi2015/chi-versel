@@ -4,6 +4,7 @@ import { CIRCLES, GAME_VERSION, DENOMS, LOAN, START_PROPERTIES } from './constan
 import { usd, sum, toNotes } from './money.js';
 import { noteSprite, note, pile } from './ui/notes.js';
 import { cardWithBalance } from './ui/card.js';
+import { propertyReel } from './ui/intro.js';
 import { dieFace, icons } from './ui/icons.js';
 import { boardHtml, updateBoard, putToken, iconOf, buildings } from './ui/board.js';
 import { flyNotes, wait, factor, setSpeed } from './ui/anim.js';
@@ -30,6 +31,7 @@ const ui = {
   playing: false, extra: null, tab: 'wallet', busy: false, rolling: 0,
   tray: {}, trayFor: '', method: 'cash', grab: 1,
   bet: { numbers: [], amount: 100 }, move: { from: 'cash', to: 'card', amount: '' }, shown: null,
+  cardDesign: 'harbour', intro: false,
 };
 
 // ---- Drawing ----
@@ -136,6 +138,7 @@ function draw() {
     drawCenter();
     updateBoard($('#board'), s);
   }
+  if (ui.intro && ui.playing) { ui.intro = false; queueMicrotask(showGifts); }
   const html = dialogHtml();
   const kind = html ? `${ui.extra?.type ?? ''}${ui.playing ? `${s.turn}${top()?.type ?? s.phase}${top()?.kind ?? ''}${s.stack.length}` : ''}` : null;
   $('#dialog').classList.toggle('open', Boolean(html));
@@ -159,6 +162,22 @@ const save = () => { if (s) store.write(SAVE, s); store.write(`${SAVE}-prefs`, p
 const rect = (q) => { const el = $(q); const r = el?.getBoundingClientRect(); return r?.width ? r : null; };
 const walletRect = () => rect('.wallet-in') ?? rect('#wallet .stacks') ?? rect('.stat.cash');
 const bankRect = () => rect('.circle') ?? { left: innerWidth / 2, top: 0, width: 1, height: 1 };
+
+// The properties a new game starts with, shown as a reel that stops on each of them
+async function showGifts() {
+  const given = Object.keys(s.props).map(Number);
+  if (!factor() || !given.length) return;
+  ui.busy = true;
+  draw();
+  const dlg = $('#dialog');
+  dlg.classList.add('open');
+  $('#app').inert = true;
+  try { await propertyReel(dlg, given.sort(() => Math.random() - 0.5)); } finally {
+    dlg.dataset.html = '';
+    ui.busy = false;
+    draw();
+  }
+}
 
 // ---- Actions ----
 
@@ -223,7 +242,7 @@ function moveNotes(d, from) {
 function newGame(name) {
   prefs.name = name;
   s = E.createGame(name || 'Player One');
-  Object.assign(ui, { playing: true, extra: null, tab: 'wallet', tray: {}, trayFor: '', bet: { numbers: [], amount: 100 }, move: { from: 'cash', to: 'card', amount: '' } });
+  Object.assign(ui, { intro: true, cardDesign: 'harbour', playing: true, extra: null, tab: 'wallet', tray: {}, trayFor: '', bet: { numbers: [], amount: 100 }, move: { from: 'cash', to: 'card', amount: '' } });
   $('#app').innerHTML = '';
 }
 
@@ -269,7 +288,8 @@ const actions = {
   bet: () => { ui.bet.amount = Number($('#bet').value); E.placeBet(s, ui.bet.numbers, ui.bet.amount); },
   leaveCasino: () => E.leaveCasino(s),
   closeResult: () => E.closeResult(s),
-  openCard: () => E.openCard(s),
+  design: (d) => { ui.cardDesign = d.v; },
+  openCard: (d) => E.openCard(s, d.v),
   openDeposit: () => E.openDeposit(s),
   'move-from': (d) => { ui.move.from = d.x; ui.move.amount = ''; },
   'move-to': (d) => { ui.move.to = d.x; ui.move.amount = ''; },

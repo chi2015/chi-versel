@@ -5,7 +5,7 @@
 // When the stack is empty, the next step of state.todo runs (start, land, end, endTurn).
 import {
   LOAN, CIRCLES, YEARLY_INTEREST, DEPOSIT_RATE, MORTGAGE_SHARE, MORTGAGE_FEE, MORTGAGE_MOVES, BUILDING_SALE_SHARE,
-  INCOME_CASH_BELOW, INCOME_CARD_ABOVE, BET_MIN, BET_MAX, BET_STEP, CASINO_FEE, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, HOTEL, START_NOTES, START_PROPERTIES,
+  INCOME_CASH_BELOW, INCOME_CARD_ABOVE, BET_MIN, BET_MAX, BET_STEP, CASINO_FEE, CASINO_MULTIPLIER, STATION_RENT, UTILITY_RENT, HOTEL, START_NOTES, START_PROPERTIES, CARD_DESIGNS,
 } from './constants.js';
 import { BOARD, CASINO_POS, members } from './board.js';
 import { sum, has, toNotes, add, remove, usd } from './money.js';
@@ -16,7 +16,7 @@ const die = (rng) => 1 + Math.floor(rng() * 6);
 export function createGame(name = 'Player', rng = Math.random, free = START_PROPERTIES) {
   const s = {
     name, phase: 'ready', turn: 1, pos: 0, circles: 0, dice: [1, 1],
-    cash: { ...START_NOTES }, card: null, deposit: null, loan: LOAN,
+    cash: { ...START_NOTES }, card: null, cardDesign: null, deposit: null, loan: LOAN,
     props: {}, // position -> { b: buildings, m: moves left on the mortgage (0 = none), fresh }
     built: false, stack: [], todo: [], incomeTo: 'cash', result: null,
     log: [{ circle: 0, text: `The bank lends you ${usd(LOAN)}.` }],
@@ -465,10 +465,12 @@ export function closeResult(s) {
 const atBank = (s) => need(top(s)?.type === 'bank', 'You are not at the bank');
 const whole = (n) => need(Number.isInteger(n) && n > 0, 'Enter a whole amount');
 
-export function openCard(s) {
+export function openCard(s, design = CARD_DESIGNS[0]) {
   atBank(s);
   need(s.card === null, 'You already have a card');
+  need(CARD_DESIGNS.includes(design), 'Choose a card design');
   s.card = 0;
+  s.cardDesign = design;
   log(s, 'Opened a bank account and got a debit card.');
 }
 
