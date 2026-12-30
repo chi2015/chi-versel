@@ -91,9 +91,10 @@ export function cardPart(s, p, ui) {
   return Math.min(s.card, Math.max(0, p.amount - sum(ui.tray)));
 }
 
-export function walletStacks(s, tray = null) {
+// landing: notes still flying into the wallet, not counted yet
+export function walletStacks(s, tray = null, landing = null) {
   return `<div class="stacks">${DENOMS.map((d) => {
-    const n = (s.cash[d] || 0) - (tray?.[d] || 0);
+    const n = (s.cash[d] || 0) - (tray?.[d] || 0) - (landing?.[d] || 0);
     const inner = `${n ? pile(d, n) : `<span class="pile empty">${note(d)}</span>`}<span class="stack-n">${n}</span>`;
     return tray ? `<button class="stack" data-note="${d}" data-from="wallet" data-k="w${d}" ${n ? '' : 'disabled'} aria-label="${n} notes of $${d}. Move to the tray">${inner}</button>`
       : `<div class="stack" data-d="${d}" aria-label="${n} notes of $${d}">${inner}</div>`;

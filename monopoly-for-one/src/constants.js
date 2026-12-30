@@ -1,4 +1,4 @@
-export const GAME_VERSION = '1.1.6';
+export const GAME_VERSION = '1.1.7';
 
 export const LOAN = 40000;
 export const CIRCLES = 24;

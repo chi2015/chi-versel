@@ -31,7 +31,7 @@ const ui = {
   playing: false, extra: null, tab: 'wallet', busy: false, rolling: 0,
   tray: {}, trayFor: '', method: 'cash', grab: 1,
   bet: { numbers: [], amount: 100 }, move: { from: 'cash', to: 'card', amount: '' }, shown: null,
-  cardDesign: 'harbour', intro: false,
+  cardDesign: 'harbour', intro: false, landing: null,
 };
 
 // ---- Drawing ----
@@ -64,11 +64,14 @@ const gameShell = () => `<div class="game" data-tab="${ui.tab}"><header id="hud"
   <aside class="right"><section class="panel" data-panel="property" id="property"></section><section class="panel" data-panel="log" id="log"></section></aside>
   <footer class="panel" data-panel="wallet" id="wallet"></footer></div>`;
 
+// cash on the screen leaves out notes that are still flying into the wallet
+const shownCash = () => E.cash(s) - (ui.landing ? sum(ui.landing) : 0);
+
 function drawPanels() {
   const next = E.nextPayment(s);
   const stat = (label, value, cls = '') => `<div class="stat ${cls}"><span>${label}</span><b>${value}</b></div>`;
   setHtml($('#hud'), `<div class="circle"><span>Circle</span><b>${s.circles}<small> / ${CIRCLES}</small></b><i style="--p:${s.circles / CIRCLES}"></i></div>
-    ${stat('Cash', usd(E.cash(s)), 'cash')}${stat('Card', s.card === null ? 'none' : usd(s.card))}${stat('Deposit', s.deposit === null ? 'none' : usd(s.deposit))}
+    ${stat('Cash', usd(shownCash()), 'cash')}${stat('Card', s.card === null ? 'none' : usd(s.card))}${stat('Deposit', s.deposit === null ? 'none' : usd(s.deposit))}
     ${stat('Loan', usd(s.loan), 'owe')}${stat('Next payment', usd(next.payment), 'owe')}
     <div class="menu"><button class="btn small" data-act="rules">Rules</button><button class="btn small" data-act="settings">Speed</button><button class="btn small" data-act="askNew">New game</button></div>`);
 
@@ -83,7 +86,7 @@ function drawPanels() {
       <span class="prop-r">${s.props[pos].m ? `mortgaged, ${s.props[pos].m} moves left` : BOARD[pos].type === 'utility' ? 'dice rent' : usd(E.ownRent(s, pos, 7))}</span><div class="prop-a">${D.propActions(s, pos, true)}</div></div>`).join('')}</div>`).join('')}<p class="muted">Choose a property to sell buildings or mortgage it.</p>`
     : '<p>Nothing yet. Land on an unowned space to buy it.</p>'}`);
   setHtml($('#log'), `<h2>Events</h2><ol>${[...s.log].reverse().map((l) => `<li><span>${l.circle}</span>${l.text}</li>`).join('')}</ol>`);
-  setHtml($('#wallet'), `<h2>Wallet <b>${usd(E.cash(s))}</b></h2>${D.walletStacks(s)}`);
+  setHtml($('#wallet'), `<h2>Wallet <b>${usd(shownCash())}</b></h2>${D.walletStacks(s, null, ui.landing)}`);
   setHtml($('#tabs'), TABS.map(([id, label]) => `<button role="tab" data-act="tab" data-t="${id}" data-k="tab${id}" aria-selected="${ui.tab === id}">${label}</button>`).join(''));
   $('.game').dataset.tab = ui.tab;
 }
@@ -225,13 +228,21 @@ async function payNow() {
 }
 
 function takeMoney(to) {
-  const amount = top().amount;
+  const notes = toNotes(top().amount);
   const from = rect('#given');
   E.takeIncome(s, to);
   save();
-  // the notes keep the size they have in the wallet, and fly a little slower
+  if (to !== 'cash') return;
+  // Each note flies to its own stack, which counts it only once it has landed.
+  // The notes keep the size they have in the wallet, and fly a little slower.
+  ui.landing = { ...notes };
   const size = () => $('#wallet .stack .note')?.getBoundingClientRect().width || 88;
-  if (to === 'cash') queueMicrotask(() => flyNotes(toNotes(amount), from, walletRect() ?? bankRect(), { width: size(), keep: true, ms: 900 }));
+  const target = (d) => rect(`#wallet .stack[data-d="${d}"]`) ?? walletRect() ?? bankRect();
+  queueMicrotask(async () => {
+    await flyNotes(notes, from, target, { width: size(), keep: true, ms: 900, onLand: (d) => { if (ui.landing) delete ui.landing[d]; draw(); } });
+    ui.landing = null;
+    draw();
+  });
 }
 
 function moveNotes(d, from) {
