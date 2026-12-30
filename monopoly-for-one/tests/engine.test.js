@@ -15,7 +15,7 @@ test('board: 40 spaces, prices follow the rule', () => {
   assert.equal(BOARD.length, 40);
   assert.deepEqual(BOARD.flatMap((x, i) => (x.type === 'bank' ? [i] : [])), [2, 7, 17, 22, 33, 36]);
   assert.deepEqual(BOARD.filter((x) => x.type === 'street').map((x) => x.price),
-    [400, 600, 800, 800, 1000, 1200, 1200, 1400, 1600, 1600, 1800, 2000, 2000, 2200, 2400, 2400, 2600, 2800, 2800, 3000, 3300, 3800]);
+    [600, 800, 1000, 1000, 1200, 1400, 1400, 1600, 1800, 1800, 2000, 2200, 2200, 2400, 2600, 2600, 2800, 3000, 3000, 3200, 3500, 4000]);
   assert.equal(new Set(BOARD.filter((x) => x.price).map((x) => x.name)).size, 28);
 });
 
@@ -122,7 +122,7 @@ test('buying, refusing and not affording', () => {
   E.buy(s);
   payCash(s);
   assert.ok(E.owns(s, 3));
-  assert.equal(E.cash(s), 39400);
+  assert.equal(E.cash(s), 39200);
 
   s = at(game(), 0);
   E.roll(s, diceRng(1, 2));
@@ -131,7 +131,7 @@ test('buying, refusing and not affording', () => {
   assert.equal(E.owns(s, 3), false);
   assert.equal(E.cash(s), 39960);
 
-  s = setCash(at(game(), 0), 599);
+  s = setCash(at(game(), 0), 799);
   E.roll(s, diceRng(1, 2));
   assert.throws(() => E.buy(s));
   E.dontBuy(s);
@@ -227,9 +227,9 @@ test('mortgage: value, no rent either way, still counts, blocks building', () =>
   const s = at(game(), 0);
   own(s, 16, 18, 19);
   E.mortgage(s, 16);
-  assert.equal(E.top(s).amount, 800);
+  assert.equal(E.top(s).amount, 900);
   E.takeIncome(s, 'cash');
-  assert.equal(E.buyBackPrice(16), 880);
+  assert.equal(E.buyBackPrice(16), 990);
   assert.equal(E.ownRent(s, 16, 7), 0);
   assert.equal(E.ownRent(s, 18, 7), 280);
   assert.equal(E.canBuild(s, 18), false);
@@ -239,7 +239,7 @@ test('mortgage: value, no rent either way, still counts, blocks building', () =>
   assert.deepEqual([s.pos, s.phase, E.cash(s)], [16, 'ready', before]);
   E.buyBack(s, 16);
   payCash(s);
-  assert.equal(E.cash(s), before - 880);
+  assert.equal(E.cash(s), before - 990);
   assert.equal(E.ownRent(s, 16, 7), 280);
 });
 
@@ -269,19 +269,19 @@ test('a mortgage runs out after exactly 15 moves', () => {
 test('raising money: I lose only when selling and mortgaging everything is not enough', () => {
   const start = (cash) => {
     const s = setCash(at(game(), 0), cash);
-    own(s, 39); // mortgage value 1,900
+    own(s, 37); // mortgage value 1,750
     E.roll(s, diceRng(2, 2)); // income tax 2,000
     return s;
   };
-  assert.equal(start(99).phase, 'over');
-  const s = start(100);
+  assert.equal(start(249).phase, 'over');
+  const s = start(250);
   assert.equal(E.top(s).kind, 'tax');
-  assert.throws(() => E.pay(s, { notes: { 100: 1 } }));
-  E.mortgage(s, 39);
+  assert.throws(() => E.pay(s, { notes: { 50: 5 } }));
+  E.mortgage(s, 37);
   E.takeIncome(s, 'cash');
   payCash(s);
   assert.equal(s.phase, 'ready');
-  assert.equal(s.props[39].m, 15); // that move did not count
+  assert.equal(s.props[37].m, 15); // that move did not count
   assert.equal(E.cash(s), 0);
 });
 
@@ -384,7 +384,7 @@ test('paying: change, card, both, and what is refused', () => {
   assert.throws(() => E.pay(s, { notes: { 500: 3 }, card: 1001 }));
   assert.throws(() => E.pay(s, { notes: { 500: -1 }, card: 1000 }));
   const change = E.pay(s, { notes: { 500: 3 }, card: 730 });
-  assert.deepEqual(change, { 100: 2, 20: 1, 10: 1 });
+  assert.deepEqual(change, { 200: 1, 20: 1, 10: 1 }); // $230 change
   assert.deepEqual([s.card, E.cash(s)], [270, 38730]);
 });
 

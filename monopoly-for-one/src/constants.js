@@ -1,4 +1,4 @@
-export const GAME_VERSION = '1.1.4';
+export const GAME_VERSION = '1.1.5';
 
 export const LOAN = 40000;
 export const CIRCLES = 24;
@@ -26,5 +26,5 @@ export const STATION_RENT = [250, 500, 1000, 2000];
 export const UTILITY_RENT = [40, 100]; // x dice total
 export const HOTEL = 5; // building level
 
-export const DENOMS = [500, 100, 50, 20, 10, 5, 2, 1];
-export const START_NOTES = { 500: 70, 100: 30, 50: 20, 20: 25, 10: 25, 5: 30, 2: 30, 1: 40 };
+export const DENOMS = [500, 200, 100, 50, 20, 10, 5, 2, 1];
+export const START_NOTES = { 500: 60, 200: 25, 100: 30, 50: 20, 20: 25, 10: 25, 5: 30, 2: 30, 1: 40 };

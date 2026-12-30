@@ -1,4 +1,4 @@
-// Eight original play-money notes from the invented Bank of Saltmarrow, drawn once as SVG symbols.
+// Nine original play-money notes from the invented Bank of Saltmarrow, drawn once as SVG symbols.
 import { DENOMS } from '../constants.js';
 
 const NOTES = {
@@ -9,6 +9,7 @@ const NOTES = {
   20: { bg: '#c9e6b8', ink: '#2f6b23', art: turtle, pattern: 'scales' },
   50: { bg: '#bcc9f0', ink: '#26398f', art: whale, pattern: 'waves' },
   100: { bg: '#fbdf8c', ink: '#7d5200', art: lighthouse, pattern: 'rays' },
+  200: { bg: '#a8dfcb', ink: '#0d5a46', art: anchor, pattern: 'grid' },
   500: { bg: '#f58f78', ink: '#6d1212', art: ship, pattern: 'rope' },
 };
 
@@ -19,6 +20,7 @@ const PATTERNS = {
   rings: (c) => `<pattern id="p-rings" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="7" cy="7" r="4.5" fill="none" stroke="${c}" stroke-width=".9"/></pattern>`,
   scales: (c) => `<pattern id="p-scales" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M0 0a6 6 0 0 0 12 0M-6 6a6 6 0 0 0 12 0M6 6a6 6 0 0 0 12 0" fill="none" stroke="${c}" stroke-width=".9"/></pattern>`,
   rays: (c) => `<pattern id="p-rays" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><path d="M0 0v9" stroke="${c}" stroke-width="2.4"/></pattern>`,
+  grid: (c) => `<pattern id="p-grid" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0h10M0 0v10" stroke="${c}" stroke-width=".9"/></pattern>`,
   rope: (c) => `<pattern id="p-rope" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 10L10 0M-2 2L2-2M8 12L12 8" stroke="${c}" stroke-width="1.6"/></pattern>`,
 };
 
@@ -60,6 +62,11 @@ function lighthouse(c) {
   return `<path d="M30 12L2 4v14zM30 12l28-8v14z" fill="#fff" opacity=".85"/><path d="M24 18h12l4 34H20z" fill="${c}"/>
     <path d="M22.800 28h14.400l.8 7H22zM21.300 42h17.400l.6 6H20.700z" fill="#fff" opacity=".9"/><rect x="25" y="8" width="10" height="10" fill="#fff" stroke="${c}" stroke-width="2"/><path d="M23 8l7-6 7 6z" fill="${c}"/>
     <path d="M8 56q6-6 14-4h18q8-2 12 4z" fill="${c}"/>`;
+}
+function anchor(c) {
+  return `<circle cx="30" cy="9" r="5" fill="none" stroke="${c}" stroke-width="3.200"/><path d="M30 14v38M19 22h22" stroke="${c}" stroke-width="4" stroke-linecap="round"/>
+    <path d="M7 34q2 18 23 18t23-18" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"/><path d="M2 38l5-9 6 8zM58 38l-5-9-6 8z" fill="${c}"/>
+    <path d="M30 22q6 4 0 8" stroke="#fff" stroke-width="1.500" fill="none" opacity=".7"/>`;
 }
 function ship(c) {
   return `<path d="M29 4v36" stroke="${c}" stroke-width="2.600"/><path d="M27 8C16 14 10 24 9 36h18z" fill="#fff"/><path d="M32 6c10 6 17 17 18 30H32z" fill="${c}"/>

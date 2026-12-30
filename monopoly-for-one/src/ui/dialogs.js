@@ -135,9 +135,7 @@ export function incomeDialog(s, p) {
   const places = E.incomePlaces(s, p.amount, p.cashOnly);
   const last = places.includes(s.incomeTo) ? s.incomeTo : places[0];
   const rule = p.cashOnly ? 'The casino pays in cash only.' : s.card === null ? '' : places.length > 1 ? '' : places[0] === 'cash' ? `Under ${usd(INCOME_CASH_BELOW)} is paid in cash only.` : `Over ${usd(INCOME_CARD_ABOVE)} goes on the card only.`;
-  const notes = toNotes(p.amount);
-  return sheet('You receive money', `<p class="amount plus">+${usd(p.amount)}</p><p class="muted">${p.reason}${rule ? ` ${rule}` : ''}</p>
-    <div class="tray has given" id="given">${DENOMS.filter((d) => notes[d]).map((d) => `<span class="stack">${pile(d, notes[d])}<span class="stack-n">${notes[d]}</span></span>`).join('')}</div>
+  return sheet('You receive money', `<p class="amount plus" id="given">+${usd(p.amount)}</p><p class="muted">${p.reason}${rule ? ` ${rule}` : ''}</p>
     <div class="actions">${places.map((x) => btn('take', to[x], { cls: x === last ? 'primary' : '', data: `data-to="${x}"`, k: `take${x}` })).join('')}</div>`, 'narrow');
 }
 
