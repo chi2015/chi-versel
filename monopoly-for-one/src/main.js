@@ -229,7 +229,9 @@ function takeMoney(to) {
   const from = rect('#given');
   E.takeIncome(s, to);
   save();
-  if (to === 'cash') queueMicrotask(() => flyNotes(toNotes(amount), from, walletRect() ?? bankRect()));
+  // the notes keep the size they have in the wallet, and fly a little slower
+  const size = () => $('#wallet .stack .note')?.getBoundingClientRect().width || 88;
+  if (to === 'cash') queueMicrotask(() => flyNotes(toNotes(amount), from, walletRect() ?? bankRect(), { width: size(), keep: true, ms: 900 }));
 }
 
 function moveNotes(d, from) {

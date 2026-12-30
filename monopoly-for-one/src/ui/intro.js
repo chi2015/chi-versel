@@ -44,7 +44,7 @@ export function propertyReel(root, given) {
         const stop = base + ((PRICED.indexOf(pos) - (base % PRICED.length) + PRICED.length) % PRICED.length);
         if (!skipped) {
           running = strip.animate([{ transform: `translateX(${offset(at)}px)` }, { transform: `translateX(${offset(stop)}px)` }],
-            { duration: (k ? 950 : 1400) * factor(), easing: 'cubic-bezier(.15,.65,.25,1)', fill: 'forwards' });
+            { duration: (k ? 1300 : 1900) * factor(), easing: 'cubic-bezier(.15,.65,.25,1)', fill: 'forwards' });
           await running.finished.catch(() => {});
         }
         strip.getAnimations().forEach((a) => { a.commitStyles?.(); a.cancel(); });
@@ -53,7 +53,7 @@ export function propertyReel(root, given) {
         tiles[stop].classList.add('hit');
         at = stop;
         got.insertAdjacentHTML('beforeend', chip(pos));
-        if (!skipped) await wait(350);
+        if (!skipped) await wait(500);
       }
       root.querySelector('#reel-title').textContent = `Your ${given.length} properties`;
       actions.innerHTML = '<button class="btn primary" data-reel="close">Start playing</button>';
