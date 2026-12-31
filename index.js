@@ -74,6 +74,7 @@ const app = express()
   .get('/', (req, res) => res.render('pages/chi', { menu }))
   .get('/chi', (req, res) => res.render('pages/chi', { menu }))
   .get('/cool', (req, res) => res.send(cool()))
+  .get('/api/neon-copy', require('./neon-copy'))
   .post('/api/albums-new', (req, res) => {
   	const form = new formidable.IncomingForm()
   	form.parse(req, (err, fields) => {
