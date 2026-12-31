@@ -1,5 +1,13 @@
 {
   "version": 2,
+  "schedules": {
+    "weekly-backup": {
+      "schedule": "0 5 * * 2",
+      "timezone": "Asia/Almaty",
+      "path": "/api/backup",
+      "requestMethod": "GET"
+    }
+  },
   "builds": [
     {
       "src": "index.js",

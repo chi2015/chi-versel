@@ -35,3 +35,9 @@ CREATE TABLE IF NOT EXISTS albums (
   itunes_link text,
   copyright text
 );
+
+-- When backups were saved (see backup.js). Not part of the backup itself.
+CREATE TABLE IF NOT EXISTS backups (
+  created_at timestamptz PRIMARY KEY DEFAULT now(),
+  file text NOT NULL
+);

@@ -18,6 +18,7 @@ const menu = require('./menu')
 
 const playlist = require('./playlist-api')
 const { albums, albumsNew } = require('./albums-api')
+const backup = require('./backup')
 
 require('ejs')
 
@@ -56,6 +57,7 @@ const app = express()
   .get('/', (req, res) => res.render('pages/chi', { menu }))
   .get('/chi', (req, res) => res.render('pages/chi', { menu }))
   .get('/cool', (req, res) => res.send(cool()))
+  .get('/api/backup', backup)
   .post('/api/albums-new', albumsNew)
   .post('/api/albums', albums)
   .post('/api/playlist', playlist)

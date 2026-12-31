@@ -27,6 +27,7 @@ This is a single-process Express app that serves a portfolio of small static "mi
 - `POST /api/albums` — `body: { action, ... }`, actions `list` / `delete`. Used by the albums client for read/delete only.
 - `POST /api/albums-new` — multipart form (`formidable`). Actions `add` / `edit`.
 - `POST /api/playlist` — large switch on `action`: `current`, `latest`, `prev`, `next`, `top100`, `top10artists`, `upload`, `delete`. Reads/writes three tables: `songs`, `playlist`, `bonuses`.
+- `GET /api/backup` — called by the `weekly-backup` schedule in `vercel.json` (Tuesdays 5:00 Almaty). Saves all four tables as one `.sql` file in the private Vercel Blob store `chi247-backups`. It is public on purpose: it returns no data and does nothing if the last backup is under 6 days old. To restore, run the file in an empty Postgres database.
 - `GET /cool` — returns a `cool-ascii-faces` string. No reason to touch.
 
 ### Playlist domain model (important when editing the `/api/playlist` handler)
