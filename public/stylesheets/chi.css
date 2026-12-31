@@ -1,173 +1,405 @@
-.main-block {
-	width: 100%;
-	margin-bottom: 10px;
+/* Chi Projects hub (/ and /chi).
+   Page shell first, then one theme per project tile. Each theme only sets
+   variables, so the layout stays the same for every tile. */
+
+:root {
+	--page: #f4f2ee;
+	--page-ink: #1c1d21;
+	--page-muted: #62646c;
+	--chip: #ffffff;
+	--chip-line: #dcd8d0;
+	--chip-on: #1c1d21;
+	--chip-on-ink: #ffffff;
+	--focus: #2563eb;
+	--radius: 18px;
+	color-scheme: light dark;
 }
 
-.inner-block {
+@media (prefers-color-scheme: dark) {
+	:root {
+		--page: #121316;
+		--page-ink: #f1f1f3;
+		--page-muted: #9a9ca5;
+		--chip: #1d1f24;
+		--chip-line: #2e3138;
+		--chip-on: #f1f1f3;
+		--chip-on-ink: #121316;
+		--focus: #7aa7ff;
+	}
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+	margin: 0;
+	min-height: 100vh;
+	background: var(--page);
+	color: var(--page-ink);
+	font-family: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+	-webkit-font-smoothing: antialiased;
+	padding:
+		max(24px, env(safe-area-inset-top))
+		max(16px, env(safe-area-inset-right))
+		max(32px, env(safe-area-inset-bottom))
+		max(16px, env(safe-area-inset-left));
+}
+
+.hub-head, main {
+	max-width: 1180px;
 	margin: 0 auto;
-	width: 100%;
-	max-width: 720px;
 }
 
-ul.projects-menu {
-	list-style-type: none;
-	padding:0;
+/* ---------- Header ---------- */
+
+.hub-head h1 {
+	margin: 8px 0 4px;
+	font-family: "Fraunces", Georgia, serif;
+	font-weight: 700;
+	font-size: clamp(32px, 6vw, 52px);
+	letter-spacing: -0.02em;
+	line-height: 1.05;
 }
 
-ul.projects-menu li a {
-	display: block;
-	margin: 10px 0;
-	border: none;
-	text-align: center;
-	width: 100%;
-	text-decoration:none;
-	line-height: 90px;
-	font-family: "Verdana";
-	transition: 0.3s;
+.hub-sub {
+	margin: 0 0 20px;
+	color: var(--page-muted);
+	font-size: clamp(15px, 2.2vw, 17px);
 }
 
-ul.projects-menu li a:hover, ul.projects-menu li a:visited {
-	text-decoration:none;
+.filters {
+	display: flex;
+	gap: 8px;
+	margin: 0 0 20px;
+	overflow-x: auto;
+	scrollbar-width: none;
+	-webkit-overflow-scrolling: touch;
 }
+.filters[hidden] { display: none; }
+.filters::-webkit-scrollbar { display: none; }
+
+.filters button {
+	flex: none;
+	min-height: 40px;
+	padding: 0 18px;
+	border: 1px solid var(--chip-line);
+	border-radius: 999px;
+	background: var(--chip);
+	color: var(--page-ink);
+	font-family: inherit;
+	font-size: 15px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background-color .2s, color .2s, border-color .2s;
+}
+.filters button:hover { border-color: var(--page-muted); }
+.filters button[aria-pressed="true"] {
+	background: var(--chip-on);
+	border-color: var(--chip-on);
+	color: var(--chip-on-ink);
+}
+
+/* ---------- Grid ---------- */
+
+.projects {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 14px;
+	grid-template-columns: 1fr;
+}
+.projects > li[hidden] { display: none; }
+
+@media (min-width: 640px) {
+	.projects { grid-template-columns: repeat(2, 1fr); gap: 18px; }
+}
+@media (min-width: 1024px) {
+	.projects { grid-template-columns: repeat(3, 1fr); gap: 22px; }
+}
+
+/* ---------- Tile ---------- */
+
+.tile {
+	/* defaults; each theme overrides these */
+	--bg: #333;
+	--bg-hover: #444;
+	--ink: #fff;
+	--ink-hover: #fff;
+	--muted: rgba(255, 255, 255, .75);
+	--edge: transparent;
+	--font: inherit;
+	--title-weight: 700;
+	--title-style: normal;
+	--title-case: none;
+	--title-shadow: none;
+	--title-size: 30px;
+
+	position: relative;
+	isolation: isolate;
+	display: grid;
+	grid-template-rows: auto 1fr auto;
+	gap: 6px;
+	min-height: 168px;
+	height: 100%;
+	padding: 18px 20px 22px;
+	border-radius: var(--radius);
+	overflow: hidden;
+	background: var(--bg);
+	color: var(--ink);
+	text-decoration: none;
+	box-shadow: inset 0 -8px 0 var(--edge), 0 1px 2px rgba(0, 0, 0, .08);
+	transition: transform .25s cubic-bezier(.2, .7, .3, 1), box-shadow .25s, background .25s, color .25s;
+	-webkit-tap-highlight-color: transparent;
+}
+
+@media (min-width: 640px) {
+	.tile { min-height: 200px; padding: 22px 24px 26px; }
+}
+
+/* decorative motif in the top-right corner, set per theme */
+.tile::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	inset: 0;
+	pointer-events: none;
+	opacity: .9;
+	transition: transform .4s cubic-bezier(.2, .7, .3, 1);
+}
+
+.tile-kind {
+	justify-self: start;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: rgba(0, 0, 0, .22);
+	color: var(--ink);
+	font: 700 11px/1.2 "Figtree", system-ui, sans-serif;
+	letter-spacing: .08em;
+	text-transform: uppercase;
+	text-shadow: none;
+}
+
+.tile-title {
+	align-self: end;
+	max-width: 85%;
+	font-family: var(--font);
+	font-weight: var(--title-weight);
+	font-style: var(--title-style);
+	font-size: var(--title-size);
+	text-transform: var(--title-case);
+	text-shadow: var(--title-shadow);
+	line-height: 1.08;
+	letter-spacing: -0.01em;
+}
+
+.tile-desc {
+	max-width: 34ch;
+	padding-right: 44px;
+	color: var(--muted);
+	font: 500 15px/1.4 "Figtree", system-ui, sans-serif;
+}
+
+.tile-go {
+	position: absolute;
+	right: 18px;
+	bottom: 20px;
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	background: var(--ink);
+	color: var(--bg-solid, #000);
+	font: 700 20px/1 system-ui, sans-serif;
+	opacity: 0;
+	transform: translateX(-8px);
+	transition: opacity .25s, transform .25s;
+}
+
+/* Touch screens have no hover, so the arrow is always shown there. */
+@media (hover: none) {
+	.tile-go { opacity: 1; transform: none; width: 34px; height: 34px; font-size: 17px; }
+}
+
+@media (hover: hover) {
+	.tile:hover {
+		background: var(--bg-hover);
+		color: var(--ink-hover);
+		transform: translateY(-4px);
+		box-shadow: inset 0 -8px 0 var(--edge), 0 14px 30px -12px rgba(0, 0, 0, .45);
+	}
+	.tile:hover::before { transform: scale(1.06); }
+	.tile:hover .tile-go { opacity: 1; transform: none; }
+}
+
+.tile:active { transform: scale(.985); }
+
+.tile:focus-visible,
+.filters button:focus-visible {
+	outline: 3px solid var(--focus);
+	outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tile, .tile::before, .tile-go, .filters button { transition: none; }
+	.tile:hover, .tile:active { transform: none; }
+	.tile:hover::before { transform: none; }
+}
+
+/* ---------- Project themes ---------- */
 
 /* Monopoly For One: dark table, sun-yellow lettering, coral edge */
-.monopoly-for-one
-{
-	background-color: #12343b;
-	box-shadow: inset 0 -8px 0 #ff6b4a;
-	color: #ffd23f;
-	font-family: Georgia, "Times New Roman", serif;
-	font-style: italic;
-	font-size: 36px;
-	font-weight: bold;
+.tile.monopoly-for-one {
+	--bg: #12343b; --bg-hover: #1b464f; --bg-solid: #12343b;
+	--ink: #ffd23f; --ink-hover: #ffe27a; --muted: #b9d3d6;
+	--edge: #ff6b4a;
+	--font: Georgia, "Times New Roman", serif;
+	--title-style: italic;
+	--title-size: 32px;
 }
-
-.monopoly-for-one:hover
-{
-	background-color: #1b464f;
-	color: #ffe27a;
+.tile.monopoly-for-one::before {
+	background:
+		radial-gradient(circle at 88% 22%, #ffd23f 0 26px, transparent 27px),
+		repeating-linear-gradient(90deg, transparent 0 22px, rgba(255, 255, 255, .05) 22px 24px);
 }
 
 /* Superfrog: sky gradient, grass strip, white HUD text with black stroke */
-.superfrog
-{
-	background: linear-gradient(#8fd3ff, #4f8fe8);
-	box-shadow: inset 0 -8px 0 #6fcf3f;
-	color: #ffffff;
-	text-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000;
-	font-family: monospace;
-	font-size: 34px;
-	font-weight: bold;
+.tile.superfrog {
+	--bg: linear-gradient(#8fd3ff, #4f8fe8); --bg-hover: linear-gradient(#a6ddff, #6aa2ef); --bg-solid: #2a5fb8;
+	--ink: #ffffff; --ink-hover: #ffe066; --muted: #0b2a5c;
+	--edge: #6fcf3f;
+	--font: ui-monospace, "SF Mono", Menlo, monospace;
+	--title-shadow: -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000;
+	--title-size: 30px;
 }
-
-.superfrog:hover
-{
-	background: linear-gradient(#a6ddff, #6aa2ef);
-	color: #ffe066;
+.tile.superfrog .tile-desc { font-weight: 600; }
+.tile.superfrog::before {
+	background:
+		radial-gradient(ellipse 34px 14px at 80% 26%, #fff 98%, transparent),
+		radial-gradient(ellipse 22px 12px at 88% 20%, #fff 98%, transparent),
+		radial-gradient(circle at 70% 46%, #ffd23f 0 7px, #c99400 7px 9px, transparent 10px);
 }
 
 /* Metro Map Builder: map paper background, Underground-blue text */
-.metromap-builder
-{
-	background-color: #f5f2e8;
-	color: #003688;
-	font-family: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
-	font-size: 32px;
-	font-weight: bold;
+.tile.metromap-builder {
+	--bg: #f5f2e8; --bg-hover: #e8e4d8; --bg-solid: #f5f2e8;
+	--ink: #003688; --ink-hover: #1c3a5e; --muted: #4b5568;
+	--edge: #dc241f;
+	--font: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+	--title-size: 30px;
+}
+.tile.metromap-builder .tile-kind { background: #003688; color: #fff; }
+.tile.metromap-builder::before {
+	background:
+		radial-gradient(circle at 86% 24%, #fff 0 7px, #003688 7px 11px, transparent 12px),
+		linear-gradient(90deg, transparent 62%, #dc241f 62%) 0 calc(24% - 3px) / 100% 6px no-repeat,
+		linear-gradient(#00782a, #00782a) 86% 0 / 6px 24% no-repeat;
 }
 
-.metromap-builder:hover
-{
-	background-color: #e8e4d8;
-	color: #1c3a5e;
+/* Poker Chips Counter: green felt, gold lettering */
+.tile.poker-chips-counter {
+	--bg: #0d2b1a; --bg-hover: #1a4a2e; --bg-solid: #0d2b1a;
+	--ink: #f0c040; --ink-hover: #f5d060; --muted: #a9c7b3;
+	--edge: #b3202a;
+	--font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	--title-weight: 800;
+	--title-size: 30px;
+}
+.tile.poker-chips-counter::before {
+	background:
+		repeating-conic-gradient(from 0deg at 86% 26%, #b3202a 0 30deg, #fff 30deg 45deg) ;
+	-webkit-mask: radial-gradient(circle at 86% 26%, #000 0 28px, transparent 29px);
+	mask: radial-gradient(circle at 86% 26%, #000 0 28px, transparent 29px);
 }
 
-.poker-chips-counter
-{
-	background-color: #0d2b1a;
-	color: #f0c040;
-	font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-	font-size: 32px;
-	font-weight: 800;
-	letter-spacing: 0.02em;
+/* Albums Catalog: cream paper, deep navy serif */
+.tile.albums {
+	--bg: #f6f1e6; --bg-hover: #ece4d2; --bg-solid: #f6f1e6;
+	--ink: #0e166e; --ink-hover: #3c4391; --muted: #545a78;
+	--edge: #c9b896;
+	--font: "Fraunces", "Newsreader", Georgia, serif;
+	--title-weight: 600;
+	--title-size: 32px;
+}
+.tile.albums .tile-kind { background: #0e166e; color: #f6f1e6; }
+.tile.albums::before {
+	background:
+		radial-gradient(circle at 86% 26%, #f6f1e6 0 4px, #0e166e 4px 9px, #2a2f63 9px 10px, #0e166e 10px 18px, #2a2f63 18px 19px, #0e166e 19px 30px, transparent 31px);
 }
 
-.poker-chips-counter:hover
-{
-	background-color: #1a4a2e;
-	color: #f5d060;
+/* Playlist: near-black, green accent */
+.tile.playlist {
+	--bg: #0c0c10; --bg-hover: #141418; --bg-solid: #0c0c10;
+	--ink: #22d36b; --ink-hover: #1aaa55; --muted: #a0a3ad;
+	--edge: #22d36b;
+	--font: "Figtree", system-ui, sans-serif;
+	--title-size: 34px;
+}
+.tile.playlist .tile-kind { background: rgba(34, 211, 107, .16); }
+.tile.playlist::before {
+	background:
+		linear-gradient(#22d36b, #22d36b) 78% 34% / 6px 22px no-repeat,
+		linear-gradient(#22d36b, #22d36b) 82% 34% / 6px 38px no-repeat,
+		linear-gradient(#22d36b, #22d36b) 86% 34% / 6px 28px no-repeat,
+		linear-gradient(#22d36b, #22d36b) 90% 34% / 6px 46px no-repeat,
+		linear-gradient(#22d36b, #22d36b) 94% 34% / 6px 16px no-repeat;
+	opacity: .55;
 }
 
-.playlist
-{
-	background-color: #0c0c10;
-	color: #22d36b;
-	font-family: "Figtree", system-ui, sans-serif;
-	font-size: 36px;
-	font-weight: 700;
+/* iTunes Top 100: classic grey, link blue */
+.tile.itunes100 {
+	--bg: #cccccc; --bg-hover: #eeeeee; --bg-solid: #cccccc;
+	--ink: #0000ff; --ink-hover: #3366ff; --muted: #3a3a3a;
+	--edge: #9a9a9a;
+	--font: Verdana, Geneva, sans-serif;
+	--title-size: 26px;
+}
+.tile.itunes100 .tile-kind { background: #0000ff; color: #fff; }
+.tile.itunes100::after {
+	content: "100";
+	position: absolute;
+	top: 14px;
+	right: 16px;
+	z-index: -1;
+	color: rgba(0, 0, 255, .16);
+	font: 800 46px/1 Verdana, sans-serif;
+	letter-spacing: -0.04em;
 }
 
-.playlist:hover
-{
-	background-color: #141418;
-	color: #1aaa55;
+/* Citadels: periwinkle, pale lettering */
+.tile.citadels {
+	--bg: #6666ff; --bg-hover: #8080ff; --bg-solid: #6666ff;
+	--ink: #ffffff; --ink-hover: #ffffff; --muted: #e4e4ff;
+	--edge: #3f3fc8;
+	--font: Georgia, "Times New Roman", serif;
+	--title-size: 32px;
+}
+.tile.citadels::after {
+	/* castle silhouette with battlements */
+	content: "";
+	position: absolute;
+	z-index: -1;
+	top: 16px;
+	right: 18px;
+	width: 70px;
+	height: 56px;
+	background: rgba(255, 255, 255, .3);
+	clip-path: polygon(0 100%, 0 30%, 10% 30%, 10% 40%, 20% 40%, 20% 30%, 30% 30%, 30% 46%, 38% 46%, 38% 0, 46% 0, 46% 10%, 54% 10%, 54% 0, 62% 0, 62% 46%, 70% 46%, 70% 30%, 80% 30%, 80% 40%, 90% 40%, 90% 30%, 100% 30%, 100% 100%, 58% 100%, 58% 78%, 42% 78%, 42% 100%);
 }
 
-.itunes100
-{
-	background-color: #CCCCCC;
-	color: #0000ff;
-	font-weight: bold;
-	font-size: 28px;
+/* Balls Break Bricks: black, red uppercase */
+.tile.bbb {
+	--bg: #000000; --bg-hover: #222222; --bg-solid: #000000;
+	--ink: #cc0000; --ink-hover: #ee0000; --muted: #a3a3a3;
+	--edge: #cc0000;
+	--font: Verdana, Geneva, sans-serif;
+	--title-case: uppercase;
+	--title-size: 26px;
 }
-
-.itunes100:hover
-{
-	background-color: #EEEEEE;
-	color: #3366ff;
+.tile.bbb .tile-kind { background: rgba(204, 0, 0, .2); }
+.tile.bbb::before {
+	background:
+		linear-gradient(90deg, #cc0000 0 30px, transparent 30px 34px, #cc0000 34px 64px, transparent 64px 68px, #cc0000 68px 98px) right 18px top 18px / 98px 12px no-repeat,
+		linear-gradient(90deg, #7a0000 0 14px, transparent 14px 18px, #7a0000 18px 48px, transparent 48px 52px, #7a0000 52px 82px) right 18px top 34px / 82px 12px no-repeat,
+		radial-gradient(circle at calc(100% - 50px) 70px, #fff 0 6px, transparent 7px);
 }
-
-.albums
-{
-	background-color: #f6f1e6;
-	color: #0e166e;
-	font-family: "Fraunces", "Newsreader", Georgia, serif;
-	font-size: 32px;
-	font-weight: 600;
-}
-
-.albums:hover
-{
-	background-color: #ece4d2;
-	color: #3c4391;
-}
-
-.citadels {
-	color: #dddddd;
-	background-color: #6666ff;
-	font-weight: bold;
-	font-size: 36px;
-
-}
-
-.citadels:hover {
-	color: white;
-	background-color: #8080ff;
-}
-
-.bbb
-{
-	background-color: #000000;
-	color: #cc0000;
-	font-size: 26px;
-	font-weight: bold;
-    text-transform: uppercase;
-}
-
-.bbb:hover
-{
-	background-color: #222222;
-	color: #ee0000;
-	
-}
-

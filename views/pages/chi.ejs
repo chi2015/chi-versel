@@ -1,18 +1,55 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <%- include ("../partials/chi-header.ejs") %>
 </head>
 
 <body>
-	<div class="main-block">
-		<div class="inner-block">
-			<ul class="projects-menu">
-				<% menu.forEach(function(item) { %>
-        			<li><a class="<%= item.className %>" href="<%= item.url %>"><%= item.title %></a></li>
-    			<% }); %>
-			</ul>
-		</div>
-	</div>
+	<header class="hub-head">
+		<h1>Chi Projects</h1>
+		<p class="hub-sub"><%= menu.length %> small games, music charts and tools</p>
+
+		<nav class="filters" aria-label="Filter projects" hidden>
+			<button type="button" data-kind="all" aria-pressed="true">All</button>
+			<button type="button" data-kind="game" aria-pressed="false">Games</button>
+			<button type="button" data-kind="music" aria-pressed="false">Music</button>
+			<button type="button" data-kind="tool" aria-pressed="false">Tools</button>
+		</nav>
+	</header>
+
+	<main>
+		<ul class="projects" role="list">
+			<% menu.forEach(function(item) { %>
+			<li data-kind="<%= item.kind %>">
+				<a class="tile <%= item.className %>" href="<%= item.url %>">
+					<span class="tile-kind"><%= item.kind %></span>
+					<span class="tile-title"><%= item.title %></span>
+					<span class="tile-desc"><%= item.description %></span>
+					<span class="tile-go" aria-hidden="true">&rarr;</span>
+				</a>
+			</li>
+			<% }); %>
+		</ul>
+	</main>
+
+	<script>
+		// Filter chips: shown only when JS runs, so the full list always works without it.
+		(function () {
+			var nav = document.querySelector('.filters');
+			var items = document.querySelectorAll('.projects > li');
+			nav.hidden = false;
+			nav.addEventListener('click', function (e) {
+				var btn = e.target.closest('button');
+				if (!btn) return;
+				var kind = btn.dataset.kind;
+				nav.querySelectorAll('button').forEach(function (b) {
+					b.setAttribute('aria-pressed', String(b === btn));
+				});
+				items.forEach(function (li) {
+					li.hidden = kind !== 'all' && li.dataset.kind !== kind;
+				});
+			});
+		})();
+	</script>
 </body>
 </html>
