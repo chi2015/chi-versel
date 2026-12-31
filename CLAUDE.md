@@ -10,22 +10,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - No build, lint, or formatter is configured.
 
 Required environment variables for any DB-touching endpoint:
-- `HOSTGATOR_PWAD` — password for the HostGator MySQL DB (`chitwofo_playlist` @ `gator4255.hostgator.com`, user `chitwofo_247`).
+- `CHI247_STORAGE_DATABASE_URL` — Neon Postgres connection string. Vercel sets it through the Neon Marketplace integration (all its variables start with `CHI247_STORAGE_`).
 - `EDIT_PWAD` — gate password posted in request bodies for any mutation (`add`/`edit`/`delete`).
 
 ## Architecture
 
-This is a single-process Express app that serves a portfolio of small static "mini-apps" plus three MySQL-backed JSON APIs. Almost everything lives in one file — [index.js](index.js).
+This is a single-process Express app that serves a portfolio of small static "mini-apps" plus three Postgres-backed JSON APIs. Static mounts and pages are in [index.js](index.js); the APIs are in [playlist-api.js](playlist-api.js) and [albums-api.js](albums-api.js), with shared [db.js](db.js) and [validate.js](validate.js). The database structure is in [schema.sql](schema.sql).
 
 ### Top-level surface
 
 - `/` and `/chi` render EJS pages from [views/pages](views/) using partials in [views/partials](views/partials/). The `/chi` page is the navigation hub and is fed the link list from [menu.js](menu.js); when adding a new sub-app, update both `menu.js` and the `express.static` mount in `index.js`.
 - Each entry in `menu.js` corresponds to a directory mounted as static assets at the matching URL: `albums`, `playlist`, `itunes100`, `bbb`, `citadels`, `m-combinations`, `mafia-random-number`, `mafia-random-card`. These are independent self-contained client apps (vanilla JS, Vue, or React-via-CDN) that the Express server only hosts — they call back into the JSON APIs below.
 
-### JSON APIs (all in [index.js](index.js))
+### JSON APIs
 
 - `POST /api/albums` — `body: { action, ... }`, actions `list` / `delete`. Used by the albums client for read/delete only.
-- `POST /api/albums-new` — multipart form (`formidable`). Actions `list` / `add` / `edit` / `delete`. Covers are no longer supported; the `cover` column has been dropped from the `albums` table.
+- `POST /api/albums-new` — multipart form (`formidable`). Actions `add` / `edit`.
 - `POST /api/playlist` — large switch on `action`: `current`, `latest`, `prev`, `next`, `top100`, `top10artists`, `upload`, `delete`. Reads/writes three tables: `songs`, `playlist`, `bonuses`.
 - `GET /cool` — returns a `cool-ascii-faces` string. No reason to touch.
 
@@ -33,14 +33,15 @@ This is a single-process Express app that serves a portfolio of small static "mi
 
 - The `upload` action parses a plain-text "Playlist" dump split into three blocks A/B/C with fixed sizes/offsets/scores: `A_COUNT=9 A_OFFSET=4 A_SCORE=47`, `B_COUNT=10 B_OFFSET=16 B_SCORE=28`, `C_COUNT=6 C_OFFSET=29 C_SCORE=23`. A leading `*` in a song line marks it as new (sets `songs.date_appear`). The header line at index 1 is parsed by `getPlaylistDate` and expects the format `"Playlist DD Month YYYY"` after a fixed 8-character prefix.
 - `top100` and `top10artists` lazily seed a per-year row set into `bonuses` via `check_bonus` (12 rows with month-end cutoffs and a hardcoded bonus schedule). Leap years extend February's cutoff via `isLeapYear`.
-- The `upload` and `delete` actions chain multiple async `con.query` calls without using promises — flow control is via callback nesting and a shared `count_inserted` counter in the closure.
-- All request values go into SQL as `?` placeholders. Keep it that way: never interpolate request data into a query. Ids, dates and years are also format-checked before the query.
+- `upload` and `delete` each run in one transaction (`db.transaction`), so a failure saves nothing.
+- `songs.artist` and `songs.title` use the `ci` collation: comparing and grouping ignore case and accents ("HAIM" = "Haim"), as the old MySQL database did.
+- All request values go into SQL as `$1` placeholders. Keep it that way: never interpolate request data into a query. Ids, dates and years are also format-checked before the query.
 - Every mutation (`upload` and `delete` here, plus albums `add`/`edit`/`delete`) goes through `isEditPassword`, which refuses everything when `EDIT_PWAD` is not set. Don't log request bodies: they contain the password.
 
 ### Deployment
 
 - [vercel.json](vercel.json) declares a build for `api/index.js`, but the actual entry point is `./index.js` at the repo root and there is no `api/` directory. The Vercel config is stale relative to the current layout — surface this when a deploy is being attempted rather than silently "fixing" one side. The app still runs locally and on Heroku-style platforms via `npm start`.
-- The only outbound integration (MySQL) points at `gator4255.hostgator.com`. There is no local/dev DB; running endpoints that hit MySQL requires real HostGator credentials.
+- The database is Neon Postgres (free plan, sleeps after 5 idle minutes). It was moved from HostGator MySQL in December 2026. To test locally, load `schema.sql` into a local Postgres (with ICU) and set `CHI247_STORAGE_DATABASE_URL`.
 
 ### Sub-app conventions
 
