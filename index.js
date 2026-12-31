@@ -36,6 +36,23 @@ const appStatic = dir => express.static(path.join(__dirname, dir), {
   }
 })
 
+// Edits need the password from the environment. If it isn't configured, nothing is allowed.
+const isEditPassword = value => Boolean(process.env.EDIT_PWAD) && value === process.env.EDIT_PWAD
+const isId = value => /^\d+$/.test(String(value))
+const isYear = value => /^\d{4}$/.test(String(value))
+const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value))
+
+// All values go into SQL as `?` placeholders, never by string interpolation.
+const ALBUM_FIELDS = ['artist', 'title', 'year', 'month', 'itunes_link', 'copyright']
+const albumsListQuery = (year, month) => {
+  const filters = [['year', parseInt(year)], ['month', parseInt(month)]].filter(([, value]) => Boolean(value))
+  const where = filters.map(([field]) => `${field}=?`).join(' AND ')
+  return {
+    sql: `SELECT id, artist, title, year, month, itunes_link, copyright FROM albums${where ? ` WHERE ${where}` : ''}`,
+    values: filters.map(([, value]) => value)
+  }
+}
+
 const app = express()
   .use(express.static(path.join(__dirname, 'public')))
   .use(bodyParser.urlencoded({ extended: false }))
@@ -59,17 +76,23 @@ const app = express()
   .get('/cool', (req, res) => res.send(cool()))
   .post('/api/albums-new', (req, res) => {
   	const form = new formidable.IncomingForm()
-  	console.log('form', form)
   	form.parse(req, (err, fields) => {
-  		console.log('parse', err, fields)
   		res.setHeader('Content-Type', 'application/json')
   		if (err) {
   			res.end(JSON.stringify({ error: 'Wrong request' }))
   			return
   		}
-  		const { id, action, year, month, artist, title, itunes_link, copyright, pass } = fields
+  		const { id, action, year, month, pass } = fields
   		if (['add', 'edit'].indexOf(action) === -1) {
   			res.end(JSON.stringify({ error: 'Wrong action' }))
+  			return
+  		}
+  		if (!isEditPassword(pass)) {
+  			res.end(JSON.stringify({ error: 'Wrong password' }))
+  			return
+  		}
+  		if (action === 'edit' && !isId(id)) {
+  			res.end(JSON.stringify({ error: 'Wrong album id' }))
   			return
   		}
   		const con = mysql.createConnection({
@@ -83,51 +106,14 @@ const app = express()
   				res.end(JSON.stringify({ error: 'Error connect to DB' }))
   				return
   			}
-  			let query = ''
-  			let conditions = ''
-  			const updateDB = () => {
-  				const fieldsArr = ['artist', 'title', 'year', 'month', 'itunes_link', 'copyright']
-  				const quoted = f => `'${fields[f].replaceAll("'", "''")}'`
-  				query = action === 'add'
-  					? `INSERT INTO albums (${fieldsArr.join(', ')}) VALUES (${fieldsArr.map(quoted).join(', ')})`
-  					: `UPDATE albums SET ${fieldsArr.map(f => `${f}=${quoted(f)}`).join(', ')} WHERE id=${id}`
-  				console.log('change query', query)
-  				con.query(query, (err, result) => {
-  					res.end(JSON.stringify(err ? { error: 'Error updating albums'} : { ok: true, id: result.insertId, year, month }))
-  					con.end()
-  				})
-  			}
-  			switch (action) {
-  				case 'list':
-  					conditions = [{ field: 'year', value: year }, { field: 'month', value: month} ].filter(e => Boolean(parseInt(e.value))).map((e, i) => `${e.field}=${parseInt(e.value)}`).join(' AND ')
-  					query = `SELECT id, artist, title, year, month, itunes_link, copyright FROM albums${conditions ? ` WHERE ${conditions}` : ''}`
-  					con.query(query, (err, result) => {
-  						res.end(JSON.stringify(err ? { error: 'Error retrieving albums list' } : { ok: true, albums: result }))
-  						con.end()
-  					})
-  					break
-  				case 'add':
-  				case 'edit':
-  					if (pass !== process.env.EDIT_PWAD) {
-  						res.end(JSON.stringify({ error: 'Wrong password' }))
-  						return
-  					}
-  					updateDB()
-  					break
-  				case 'delete':
-  					if (pass !== process.env.EDIT_PWAD) {
-  						res.end(JSON.stringify({ error: 'Wrong password' }))
-  						return
-  					}
-  					query = `DELETE FROM albums WHERE id=${id}`
-  					console.log('query delete', query)
-  					con.query(query, (err, result) => {
-  						res.end(JSON.stringify(err ? { error: 'Error deleting album' } : { ok: true, id }))
-  						con.end()
-  					})
-  		
-  			}
-  			
+  			const values = ALBUM_FIELDS.map(f => String(fields[f] ?? ''))
+  			const query = action === 'add'
+  				? `INSERT INTO albums (${ALBUM_FIELDS.join(', ')}) VALUES (${ALBUM_FIELDS.map(() => '?').join(', ')})`
+  				: `UPDATE albums SET ${ALBUM_FIELDS.map(f => `${f}=?`).join(', ')} WHERE id=?`
+  			con.query(query, action === 'add' ? values : [...values, id], (err, result) => {
+  				res.end(JSON.stringify(err ? { error: 'Error updating albums'} : { ok: true, id: result.insertId, year, month }))
+  				con.end()
+  			})
   		})
   	})
   })
@@ -137,6 +123,14 @@ const app = express()
   			res.end(JSON.stringify({ error: 'Wrong action' }))
   			return
   		}
+  	if (action === 'delete' && !isEditPassword(pass)) {
+  		res.end(JSON.stringify({ error: 'Wrong password' }))
+  		return
+  	}
+  	if (action === 'delete' && !isId(id)) {
+  		res.end(JSON.stringify({ error: 'Wrong album id' }))
+  		return
+  	}
   	const con = mysql.createConnection({
   		host: "gator4255.hostgator.com",
   		database: "chitwofo_playlist",
@@ -149,40 +143,41 @@ const app = express()
   		 res.end(JSON.stringify({ error: 'Uknown error'}))
   		 return
   		}
-  		let conditions = ''
-  		let query = ''
   		res.setHeader('Content-Type', 'application/json')
   		
-  		console.log('req', req.body)
   		switch (action) {
-  			case 'list':
-  				conditions = [{ field: 'year', value: year }, { field: 'month', value: month} ].filter(e => Boolean(parseInt(e.value))).map((e, i) => `${e.field}=${parseInt(e.value)}`).join(' AND ')
-  				query = `SELECT id, artist, title, year, month, itunes_link, copyright FROM albums${conditions ? ` WHERE ${conditions}` : ''}`
-  				con.query(query, (err, result) => {
+  			case 'list': {
+  				const { sql, values } = albumsListQuery(year, month)
+  				con.query(sql, values, (err, result) => {
   					res.end(JSON.stringify(err ? { error: 'Error get albums list'} : { ok: true, albums: result }))
   					con.end()
   				})
   				break
+  			}
   			case 'delete':
-  					if (pass !== process.env.EDIT_PWAD) {
-  						con.end()
-  						res.end(JSON.stringify({ error: 'Wrong password' }))
-  						return
-  					}
-  					query = `DELETE FROM albums WHERE id=${id}`
-  					console.log('query delete', query)
-  					con.query(query, (err, result) => {
-  						res.end(JSON.stringify(err ? { error: 'Error deleting album' } : { ok: true, id }))
-  						con.end()
-  					})
-	}
-	
-  })
+  				con.query('DELETE FROM albums WHERE id=?', [id], (err, result) => {
+  					res.end(JSON.stringify(err ? { error: 'Error deleting album' } : { ok: true, id }))
+  					con.end()
+  				})
+  		}
+  	})
   })
   .post('/api/playlist', (req, res) => {
-  	console.log('req', req.body)
   	res.setHeader('Content-Type', 'application/json')
   	const { action, current_date, pl_date, year, password, data } = req.body
+  	
+  	if (['upload', 'delete'].includes(action) && !isEditPassword(password)) {
+  		res.end(JSON.stringify({ error: 'Wrong password' }))
+  		return
+  	}
+  	if (['prev', 'next', 'previous', 'delete'].includes(action) && !isDate(pl_date) || current_date && !isDate(current_date)) {
+  		res.end(JSON.stringify({ error: 'Wrong date' }))
+  		return
+  	}
+  	if (['top100', 'top10artists'].includes(action) && !isYear(year)) {
+  		res.end(JSON.stringify({ error: 'Wrong year' }))
+  		return
+  	}
   	
   	const con = mysql.createConnection({
   		host: "gator4255.hostgator.com",
@@ -196,10 +191,9 @@ const app = express()
   		const query_get = `SELECT songs.id, songs.artist, songs.title, songs.date_appear, playlist.score
 		FROM songs
 		LEFT JOIN playlist ON songs.id = playlist.song_id
-		WHERE playlist.pl_date = '${date}'
+		WHERE playlist.pl_date = ?
 		ORDER BY playlist.score DESC , songs.artist ASC`
-			console.log('query get', query_get)
-			con.query(query_get, (err, result) => {
+			con.query(query_get, [date], (err, result) => {
   				res.end(JSON.stringify(err ? {error: 'Error get playlist data'} : { ok: true, date: date, list: result }))
   				con.end()
 			})
@@ -208,19 +202,23 @@ const app = express()
   	const isLeapYear = y => ((y % 4 == 0) && (y % 100 != 0)) || (y % 400 == 0)
   	
   	const check_bonus = cbk => {
-  		const query_bonus = `SELECT COUNT(1) AS cnt FROM bonuses WHERE max_date >= '${year}-01-01'` 
-  		con.query(query_bonus, (err, result) => {
+  		// Seeding a future year would stop the years before it from being seeded
+  		if (Number(year) > new Date(Date.now() + 24 * 60 * 60 * 1000).getUTCFullYear()) {
+  			cbk()
+  			return
+  		}
+  		const query_bonus = `SELECT COUNT(1) AS cnt FROM bonuses WHERE max_date >= ?`
+  		con.query(query_bonus, [`${year}-01-01`], (err, result) => {
   			if (err) {
   				con.end()
   				res.end(JSON.stringify({ error: 'Error '}))
   				return
   			}
-  			console.log('res', result, result[0].cnt)
   			if (result[0].cnt === 0) {
   				const lastFeb = isLeapYear(year) && 29 || 28
-  				const query_ins_bonus = `INSERT INTO bonuses (max_date, bonus) VALUES ('${year}-01-01', 150), ('${year}-01-31', 135), ('${year}-02-${lastFeb}', 120), ('${year}-03-31', 105), ('${year}-04-30', 90), ('${year}-05-31', 75), ('${year}-06-30', 150), ('${year}-07-31', 120), ('${year}-08-31', 90), ('${year}-09-30', 60), ('${year}-10-31', 30), ('${year}-11-30', 0)`
-  				console.log('insert bonuses')
-  				con.query(query_ins_bonus, (err, result) => {
+  				const bonuses = [['01-01', 150], ['01-31', 135], [`02-${lastFeb}`, 120], ['03-31', 105], ['04-30', 90], ['05-31', 75], ['06-30', 150], ['07-31', 120], ['08-31', 90], ['09-30', 60], ['10-31', 30], ['11-30', 0]]
+  					.map(([day, bonus]) => [`${year}-${day}`, bonus])
+  				con.query('INSERT INTO bonuses (max_date, bonus) VALUES ?', [bonuses], (err, result) => {
   					if (err) {
   						con.end()
   						res.end(JSON.stringify({ error: 'Error '}))
@@ -259,13 +257,18 @@ const app = express()
   	const A_OFFSET = 4, B_OFFSET = 16, C_OFFSET = 29
   	
   	const preparePlaylist = pl_data => {
-  		const dataArr = pl_data.split('\n')
-  		if (dataArr[0].indexOf('Playlist') !== 0) {
+  		const dataArr = String(pl_data ?? '').split('\n')
+  		const lastLine = C_OFFSET + C_COUNT
+  		if (dataArr[0].indexOf('Playlist') !== 0 || dataArr.length < lastLine) {
   			res.end(JSON.stringify({ error: 'Wrong playlist format' }))
   			return false
   		}
   		const date = getPlaylistDate(dataArr[1])
   		const songs = [...prepareBlock(dataArr, A_OFFSET, A_COUNT, A_SCORE), ...prepareBlock(dataArr, B_OFFSET, B_COUNT, B_SCORE), ...prepareBlock(dataArr, C_OFFSET, C_COUNT, C_SCORE)]
+  		if (!isDate(date) || songs.some(({ artist, title }) => !artist || !title)) {
+  			res.end(JSON.stringify({ error: 'Wrong playlist format' }))
+  			return false
+  		}
 		return { date, songs }
   	}
   	
@@ -288,16 +291,16 @@ const app = express()
   	}
   	
   	const insertPlaylistItem = (song_id, date, score, is_new) => {
-  		const ins_query = `INSERT INTO playlist (song_id, pl_date, score) VALUES ('${song_id}', '${date}', '${score}')`
-  		con.query(ins_query, (err, res) => {
+  		const ins_query = `INSERT INTO playlist (song_id, pl_date, score) VALUES (?, ?, ?)`
+  		con.query(ins_query, [song_id, date, score], (err, res_ins) => {
   			if (err) {
   				con.end()
   				res.end(JSON.stringify({ error: 'Error adding playlist'}))
   				return
   			}
   			if (is_new) {
-  				const upd_query = `UPDATE songs SET date_appear = '${date}' WHERE id = ${song_id}`
-  				con.query(upd_query, (err, res_upd) => {
+  				const upd_query = `UPDATE songs SET date_appear = ? WHERE id = ?`
+  				con.query(upd_query, [date, song_id], (err, res_upd) => {
   					if (err) {
   						con.end()
   						res.end(JSON.stringify({ error: 'Error updating playlist'}))
@@ -338,15 +341,13 @@ const app = express()
 									FROM playlist` :
 								   `SELECT DISTINCT pl_date
 									FROM playlist
-									WHERE pl_date <= ${current_date ? `'${current_date}'` : `NOW()`} ORDER BY pl_date DESC LIMIT 1`
-				console.log('query', query)
-				con.query(query, (err, result) => {
+									WHERE pl_date <= ${current_date ? '?' : 'NOW()'} ORDER BY pl_date DESC LIMIT 1`
+				con.query(query, !latest && current_date ? [current_date] : [], (err, result) => {
 					if (err) {
 						con.end()
 						res.end(JSON.stringify({ error: 'Error get playlist date query' }))
 						return
 					}
-  					console.log('result', result)
   					if (result.length === 0) {
   						con.end()
   						res.end(JSON.stringify({ error: `Playlist dated ${current_date} does not exist` }))
@@ -369,9 +370,8 @@ const app = express()
     			const sort_order = is_prev ? "DESC" : "ASC"
   				query = `SELECT DISTINCT pl_date
 									FROM playlist
-									WHERE pl_date ${less_or_more} '${pl_date}' ORDER BY pl_date ${sort_order} LIMIT 1`
-				console.log('query', query)
-				con.query(query, (err, result) => {
+									WHERE pl_date ${less_or_more} ? ORDER BY pl_date ${sort_order} LIMIT 1`
+				con.query(query, [pl_date], (err, result) => {
 					if (err) {
 						con.end()
 						res.end(JSON.stringify({ error: 'Error get playlist date query' }))
@@ -396,9 +396,8 @@ const app = express()
   				}
   				query = `SELECT DISTINCT pl_date
 									FROM playlist
-									WHERE pl_date <= DATE_SUB('${pl_date}', INTERVAL 7 DAY) ORDER BY pl_date DESC LIMIT 1`
-				console.log('query', query)
-				con.query(query, (err, result) => {
+									WHERE pl_date <= DATE_SUB(?, INTERVAL 7 DAY) ORDER BY pl_date DESC LIMIT 1`
+				con.query(query, [pl_date], (err, result) => {
 					if (err) {
 						con.end()
 						res.end(JSON.stringify({ error: 'Error get playlist date query' }))
@@ -432,14 +431,14 @@ MAX(playlist.score) AS max_score
 FROM songs
 INNER JOIN playlist ON playlist.song_id = songs.id
 WHERE playlist.pl_date
-BETWEEN '${year}-01-01'
-AND '${year}-12-31'
+BETWEEN ?
+AND ?
 GROUP BY songs.id
 ORDER BY total DESC , artist ASC
 LIMIT 100`
 
   			
-  			con.query(query, (err, result) => {
+  			con.query(query, [`${year}-01-01`, `${year}-12-31`], (err, result) => {
 				if (err) {
 					con.end()
 					res.end(JSON.stringify({ error: 'Error get top 100 data' }))
@@ -478,14 +477,14 @@ LIMIT 1 ) AS total
 FROM songs
 INNER JOIN playlist ON playlist.song_id = songs.id
 WHERE playlist.pl_date
-BETWEEN '${year}-01-01'
-AND '${year}-12-31'
+BETWEEN ?
+AND ?
 GROUP BY songs.id
 ORDER BY total DESC , artist ASC
 ) top100 GROUP BY top100.artist ORDER BY artist_total DESC LIMIT 10`
 
   			
-  			con.query(query, (err, result) => {
+  			con.query(query, [`${year}-01-01`, `${year}-12-31`], (err, result) => {
 				if (err) {
 					con.end()
 					res.end(JSON.stringify({ error: 'Error get top 10 artists data' }))
@@ -508,9 +507,8 @@ ORDER BY total DESC , artist ASC
   		case 'upload':
   				const { songs, date } = preparePlaylist(data)
   				if (!songs || !date) return
-  				const query_date = `SELECT COUNT(pl_date) AS cnt FROM playlist WHERE pl_date='${date}'`
-  				console.log('query date', query_date)
-  				con.query(query_date, (err, result) => {
+  				const query_date = `SELECT COUNT(pl_date) AS cnt FROM playlist WHERE pl_date=?`
+  				con.query(query_date, [date], (err, result) => {
   				 if (err) {
   				 	con.end()
 					res.end(JSON.stringify({ error: 'Error' }))
@@ -522,26 +520,24 @@ ORDER BY total DESC , artist ASC
   					return
   				 } else {
   				 songs.forEach(({ artist, title, is_new, score }) => {
-  					const query_select_song_id = `SELECT id FROM songs WHERE title = '${title}' AND artist = '${artist}'`
-  					console.log('query select', query_select_song_id )
-  					con.query(query_select_song_id, (err, result) => {
+  					const query_select_song_id = `SELECT id FROM songs WHERE title = ? AND artist = ?`
+  					con.query(query_select_song_id, [title, artist], (err, result) => {
   						if (err) {
   							con.end()
 							res.end(JSON.stringify({ error: 'Error' }))
 							return
   						}
   						let songId
-  						console.log('result', result)
   						if (result.length > 0) {
   							songId = result[0].id
   							insertPlaylistItem(songId, date, score, is_new)
   						} else {
-  							const query_insert_song = `INSERT INTO songs (title, artist) VALUES ('${title}', '${artist}')`
-  							console.log('query insert', query_insert_song )
-  							con.query(query_insert_song, (err, result_ins) => {
+  							const query_insert_song = `INSERT INTO songs (title, artist) VALUES (?, ?)`
+  							con.query(query_insert_song, [title, artist], (err, result_ins) => {
   								if (err) {
   									con.end()
   									res.end(JSON.stringify({ error: 'Error' }))
+  									return
   								}
   								songId = result_ins.insertId
   								insertPlaylistItem(songId, date, score, is_new)
@@ -555,35 +551,29 @@ ORDER BY total DESC , artist ASC
   				
   				break
   		case 'delete':
-  			if (password !== process.env.EDIT_PWAD) {
-  				res.end(JSON.stringify({ error: 'Wrong password'}))
-  				return
-  			}
   			con.connect(err => {
   				if (err) {
   					con.end()
   					res.end(JSON.stringify({ error: 'Could not connect database' }))
   					return
   				}
-  				const query_songs = `SELECT song_id, COUNT(1) AS cnt FROM playlist GROUP BY song_id HAVING cnt = 1 AND MAX(pl_date) = '${pl_date}'`
-  				con.query(query_songs, (err, songs) => {
+  				const query_songs = `SELECT song_id, COUNT(1) AS cnt FROM playlist GROUP BY song_id HAVING cnt = 1 AND MAX(pl_date) = ?`
+  				con.query(query_songs, [pl_date], (err, songs) => {
   					if (err) {
   						con.end()
 						res.end(JSON.stringify({ error: 'Error' }))
 						return
   					}
-  					const query_del = `DELETE FROM playlist WHERE pl_date='${pl_date}'`
-  					con.query(query_del, (err, result) => {
+  					const query_del = `DELETE FROM playlist WHERE pl_date=?`
+  					con.query(query_del, [pl_date], (err, result) => {
   						if (err) {
   							con.end()
 							res.end(JSON.stringify({ error: 'Error' }))
 							return
   						}
-  						console.log('songs', songs.length)
   						if (songs.length > 0) {
-  							const query_del_songs = `DELETE FROM songs WHERE id IN (${songs.map(s => s.song_id).join(', ')})`
-  							console.log('query del songs', query_del_songs)
-  							con.query(query_del_songs, (err, result) => {
+  							const query_del_songs = `DELETE FROM songs WHERE id IN (?)`
+  							con.query(query_del_songs, [songs.map(s => s.song_id)], (err, result) => {
   								con.end()
   								res.end(JSON.stringify(err ? { error: 'Error' } : { ok: true }))
   							})

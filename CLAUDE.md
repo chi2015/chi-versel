@@ -33,8 +33,9 @@ This is a single-process Express app that serves a portfolio of small static "mi
 
 - The `upload` action parses a plain-text "Playlist" dump split into three blocks A/B/C with fixed sizes/offsets/scores: `A_COUNT=9 A_OFFSET=4 A_SCORE=47`, `B_COUNT=10 B_OFFSET=16 B_SCORE=28`, `C_COUNT=6 C_OFFSET=29 C_SCORE=23`. A leading `*` in a song line marks it as new (sets `songs.date_appear`). The header line at index 1 is parsed by `getPlaylistDate` and expects the format `"Playlist DD Month YYYY"` after a fixed 8-character prefix.
 - `top100` and `top10artists` lazily seed a per-year row set into `bonuses` via `check_bonus` (12 rows with month-end cutoffs and a hardcoded bonus schedule). Leap years extend February's cutoff via `isLeapYear`.
-- The `upload` and `delete` actions chain multiple async `con.query` calls without using promises — flow control is via callback nesting and a shared `count_inserted` counter in the closure. Be careful: there is a known bug where the inner callback shadows the outer `res` variable (`con.query(ins_query, (err, res) => { ... res.end(...) })`), so error responses inside `insertPlaylistItem` will not actually reach the HTTP response.
-- All queries are built by string interpolation. Treat any change here as security-sensitive: input is escaped only for `'` in the albums handler (`replaceAll("'", "''")`) and not at all in the playlist handler.
+- The `upload` and `delete` actions chain multiple async `con.query` calls without using promises — flow control is via callback nesting and a shared `count_inserted` counter in the closure.
+- All request values go into SQL as `?` placeholders. Keep it that way: never interpolate request data into a query. Ids, dates and years are also format-checked before the query.
+- Every mutation (`upload` and `delete` here, plus albums `add`/`edit`/`delete`) goes through `isEditPassword`, which refuses everything when `EDIT_PWAD` is not set. Don't log request bodies: they contain the password.
 
 ### Deployment
 
