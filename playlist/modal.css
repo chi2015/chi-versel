@@ -164,15 +164,25 @@
 }
 
 /* Delete is the primary danger action — visually distinct */
-.modal-footer .modal-default-button:first-child:not(:only-child) {
+.modal-footer .modal-danger-button {
   background-color: var(--color-danger-soft, rgba(242,88,88,0.12));
   border-color: var(--color-danger, #f25858);
   color: var(--color-danger, #f25858);
 }
 
-.modal-footer .modal-default-button:first-child:not(:only-child):hover {
+.modal-footer .modal-danger-button:hover {
   background-color: var(--color-danger, #f25858);
   color: #fff;
+}
+
+.modal-footer .modal-primary-button {
+  border-color: var(--color-accent, #22d36b);
+  color: var(--color-accent, #22d36b);
+}
+
+.modal-footer .modal-default-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Light-mode overrides */
